@@ -1,0 +1,309 @@
+{
+  "source": "Selected fields from openFDA. Replay can intentionally substitute a no-match response for an evaluation case.",
+  "systane_ndc": {
+    "product_ndc": "0065-1432",
+    "brand_name": "Systane ULTRA",
+    "brand_name_base": "Systane",
+    "generic_name": "polyethylene glycol 400 and propylene glycol",
+    "labeler_name": "Alcon Laboratories, Inc.",
+    "product_type": "HUMAN OTC DRUG",
+    "active_ingredients": [
+      {
+        "name": "POLYETHYLENE GLYCOL 400",
+        "strength": "4 mg/mL"
+      },
+      {
+        "name": "PROPYLENE GLYCOL",
+        "strength": "3 mg/mL"
+      }
+    ],
+    "packaging": [
+      {
+        "package_ndc": "0065-1432-04",
+        "description": "5 VIAL in 1 CARTON (0065-1432-04)  / .7 mL in 1 VIAL",
+        "marketing_start_date": "20090727",
+        "sample": false
+      },
+      {
+        "package_ndc": "0065-1432-05",
+        "description": "60 VIAL in 1 CARTON (0065-1432-05)  / .7 mL in 1 VIAL",
+        "marketing_start_date": "20090727",
+        "sample": false
+      },
+      {
+        "package_ndc": "0065-1432-06",
+        "description": "25 VIAL in 1 CARTON (0065-1432-06)  / .7 mL in 1 VIAL",
+        "marketing_start_date": "20090727",
+        "sample": false
+      }
+    ]
+  },
+  "systane_label": {
+    "set_id": "a5c1c194-3db5-4f18-9cd1-97f7f84c3cff",
+    "openfda": {
+      "application_number": [
+        "M018"
+      ],
+      "brand_name": [
+        "Systane ULTRA"
+      ],
+      "generic_name": [
+        "POLYETHYLENE GLYCOL 400 AND PROPYLENE GLYCOL"
+      ],
+      "manufacturer_name": [
+        "Alcon Laboratories, Inc."
+      ],
+      "product_ndc": [
+        "0065-1432"
+      ],
+      "product_type": [
+        "HUMAN OTC DRUG"
+      ],
+      "route": [
+        "OPHTHALMIC"
+      ],
+      "substance_name": [
+        "POLYETHYLENE GLYCOL 400",
+        "PROPYLENE GLYCOL"
+      ],
+      "rxcui": [
+        "477589"
+      ],
+      "spl_id": [
+        "cce3e663-58ef-4ece-a6d2-c49ecc7ea9cb"
+      ],
+      "spl_set_id": [
+        "a5c1c194-3db5-4f18-9cd1-97f7f84c3cff"
+      ],
+      "package_ndc": [
+        "0065-1432-01",
+        "0065-1432-02",
+        "0065-1432-03",
+        "0065-1432-04",
+        "0065-1432-05",
+        "0065-1432-06"
+      ],
+      "is_original_packager": [
+        true
+      ],
+      "unii": [
+        "B697894SGQ",
+        "6DC9Q167V3"
+      ]
+    },
+    "purpose": [
+      ""
+    ],
+    "indications_and_usage": [
+      "Uses For the temporary relief of burning and irritation due to dryness of the eye for temporary relief of discomfort due to minor irritation of the eye or to exposure to wind or sun"
+    ],
+    "warnings": [
+      "Warnings For external use only. Do not use if this product changes color or becomes cloudy if you are sensitive to any ingredient in this product When using this product do not touch tip of container to any surface to avoid contamination do not reuse once opened, discard Stop use and ask a doctor if you experience any of the following: eye pain changes in vision Continued redness or irritation of the eye Condition worsens or persists for more than 72 hours Keep out of reach of children. If swallowed, get medical help or contact a Poison Control Center right away."
+    ],
+    "do_not_use": [
+      "For external use only. Do not use if this product changes color or becomes cloudy if you are sensitive to any ingredient in this product"
+    ],
+    "ask_doctor": null,
+    "ask_doctor_or_pharmacist": null,
+    "when_using": [
+      "When using this product do not touch tip of container to any surface to avoid contamination do not reuse once opened, discard"
+    ],
+    "stop_use": [
+      "Stop use and ask a doctor if you experience any of the following: eye pain changes in vision Continued redness or irritation of the eye Condition worsens or persists for more than 72 hours"
+    ],
+    "pregnancy_or_breast_feeding": null,
+    "keep_out_of_reach_of_children": [
+      "Keep out of reach of children. If swallowed, get medical help or contact a Poison Control Center right away."
+    ]
+  },
+  "systane_recall": {
+    "recall_number": "D-0200-2025",
+    "recall_initiation_date": "20241218",
+    "reason_for_recall": "Non-Sterility",
+    "classification": "Class I",
+    "status": "Ongoing",
+    "product_description": "Systane Lubricant Eye Drops, Ultra PF, Sterile, 25 Vials (0.7mL Each), Manufactured for: Alcon Laboratories, Inc. Forth Worth, TX 76134",
+    "code_info": "Lot 10101; Exp.09/30/2025",
+    "more_code_info": "",
+    "product_code": null,
+    "recalling_firm": "Alcon Research LLC",
+    "openfda": {}
+  },
+  "allegra_ndc": {
+    "product_ndc": "41167-4120",
+    "brand_name": "Allegra Allergy",
+    "brand_name_base": "Allegra Allergy",
+    "generic_name": "fexofenadine hydrochloride",
+    "labeler_name": "Chattem, Inc.",
+    "product_type": "HUMAN OTC DRUG",
+    "active_ingredients": [
+      {
+        "name": "FEXOFENADINE HYDROCHLORIDE",
+        "strength": "180 mg/1"
+      }
+    ],
+    "packaging": [
+      {
+        "package_ndc": "41167-4120-0",
+        "description": "1 BLISTER PACK in 1 CARTON (41167-4120-0)  / 5 TABLET, FILM COATED in 1 BLISTER PACK",
+        "marketing_start_date": "20110303",
+        "sample": false
+      },
+      {
+        "package_ndc": "41167-4120-2",
+        "description": "3 BLISTER PACK in 1 CARTON (41167-4120-2)  / 5 TABLET, FILM COATED in 1 BLISTER PACK",
+        "marketing_start_date": "20110303",
+        "sample": false
+      },
+      {
+        "package_ndc": "41167-4120-3",
+        "description": "1 BOTTLE, PLASTIC in 1 CARTON (41167-4120-3)  / 30 TABLET, FILM COATED in 1 BOTTLE, PLASTIC",
+        "marketing_start_date": "20110303",
+        "sample": false
+      },
+      {
+        "package_ndc": "41167-4120-4",
+        "description": "1 BOTTLE, PLASTIC in 1 CARTON (41167-4120-4)  / 45 TABLET, FILM COATED in 1 BOTTLE, PLASTIC",
+        "marketing_start_date": "20110303",
+        "sample": false
+      },
+      {
+        "package_ndc": "41167-4120-6",
+        "description": "1 BOTTLE, PLASTIC in 1 CARTON (41167-4120-6)  / 70 TABLET, FILM COATED in 1 BOTTLE, PLASTIC",
+        "marketing_start_date": "20110303",
+        "sample": false
+      }
+    ]
+  },
+  "allegra_label": {
+    "set_id": "81c1dcbb-28b3-4ad5-9f3d-9ccc16ddd173",
+    "openfda": {
+      "application_number": [
+        "NDA020872"
+      ],
+      "brand_name": [
+        "Allegra Allergy"
+      ],
+      "generic_name": [
+        "FEXOFENADINE HYDROCHLORIDE"
+      ],
+      "manufacturer_name": [
+        "Chattem, Inc."
+      ],
+      "product_ndc": [
+        "41167-4120",
+        "41167-4131",
+        "41167-4121",
+        "41167-4124"
+      ],
+      "product_type": [
+        "HUMAN OTC DRUG"
+      ],
+      "route": [
+        "ORAL"
+      ],
+      "substance_name": [
+        "FEXOFENADINE HYDROCHLORIDE"
+      ],
+      "rxcui": [
+        "997420",
+        "997422",
+        "997501",
+        "997502"
+      ],
+      "spl_id": [
+        "fb8ea8ca-b8a9-46af-9c21-d2df1100e9ff"
+      ],
+      "spl_set_id": [
+        "81c1dcbb-28b3-4ad5-9f3d-9ccc16ddd173"
+      ],
+      "package_ndc": [
+        "41167-4131-2",
+        "41167-4131-4",
+        "41167-4131-6",
+        "41167-4120-1",
+        "41167-4120-0",
+        "41167-4120-2",
+        "41167-4120-3",
+        "41167-4120-4",
+        "41167-4120-5",
+        "41167-4120-6",
+        "41167-4121-2",
+        "41167-4121-3",
+        "41167-4121-6",
+        "41167-4121-7",
+        "41167-4121-4",
+        "41167-4121-5",
+        "41167-4121-0",
+        "41167-4121-1",
+        "41167-4124-7",
+        "41167-4124-0",
+        "41167-4124-5",
+        "41167-4124-3",
+        "41167-4124-8"
+      ],
+      "is_original_packager": [
+        true
+      ],
+      "unii": [
+        "2S068B75ZU"
+      ]
+    },
+    "purpose": [
+      "Purpose Antihistamine"
+    ],
+    "indications_and_usage": [
+      "Uses temporarily relieves these symptoms due to hay fever or other upper respiratory allergies: runny nose sneezing itchy, watery eyes itching of the nose or throat"
+    ],
+    "warnings": [
+      "Warnings Do not use if you have ever had an allergic reaction to this product or any of its ingredients. Ask a doctor before use if you have kidney disease. Your doctor should determine if you need a different dose. When using this product do not take more than directed do not take at the same time as aluminum or magnesium antacids do not take with fruit juices (see Directions) Stop use and ask a doctor if an allergic reaction to this product occurs. Seek medical help right away. If pregnant or breast-feeding, ask a health professional before use. Keep out of reach of children. In case of overdose, get medical help or contact a Poison Control Center right away."
+    ],
+    "do_not_use": [
+      "Do not use if you have ever had an allergic reaction to this product or any of its ingredients."
+    ],
+    "ask_doctor": [
+      "Ask a doctor before use if you have kidney disease. Your doctor should determine if you need a different dose."
+    ],
+    "ask_doctor_or_pharmacist": null,
+    "when_using": [
+      "When using this product do not take more than directed do not take at the same time as aluminum or magnesium antacids do not take with fruit juices (see Directions)"
+    ],
+    "stop_use": [
+      "Stop use and ask a doctor if an allergic reaction to this product occurs. Seek medical help right away."
+    ],
+    "pregnancy_or_breast_feeding": [
+      "If pregnant or breast-feeding, ask a health professional before use."
+    ],
+    "keep_out_of_reach_of_children": [
+      "Keep out of reach of children. In case of overdose, get medical help or contact a Poison Control Center right away."
+    ]
+  },
+  "dolo_ndc": {
+    "product_ndc": "55959-171",
+    "brand_name": "DOLO- NeuroBion Acetaminophen 500mg",
+    "brand_name_base": "DOLO- NeuroBion",
+    "generic_name": "Acetaminophen",
+    "labeler_name": "BENARD INDUSTRIES INC",
+    "product_type": "HUMAN OTC DRUG",
+    "active_ingredients": [
+      {
+        "name": "ACETAMINOPHEN",
+        "strength": "500 mg/1"
+      }
+    ],
+    "packaging": [
+      {
+        "package_ndc": "55959-171-03",
+        "description": "1 BOTTLE, PLASTIC in 1 CARTON (55959-171-03)  / 30 TABLET, FILM COATED in 1 BOTTLE, PLASTIC",
+        "marketing_start_date": "20160504",
+        "sample": false
+      },
+      {
+        "package_ndc": "55959-171-06",
+        "description": "1 BOTTLE, PLASTIC in 1 CARTON (55959-171-06)  / 60 TABLET, FILM COATED in 1 BOTTLE, PLASTIC",
+        "marketing_start_date": "20160504",
+        "sample": false
+      }
+    ]
+  }
+}
