@@ -1,4 +1,4 @@
-# OTC Medicine Assistant
+# MedCoAI
 
 The MCP server verifies U.S. over-the-counter product labels and searches FDA recall records. It exposes two tools over stdio.
 

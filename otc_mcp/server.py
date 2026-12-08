@@ -16,7 +16,7 @@ from .replay import make_replay_transport
 
 def create_server(*, replay: bool = False) -> MCPServer:
     server = MCPServer(
-        "OTC Medicine Labels and Recalls",
+        "MedCoAI",
         instructions="Look up U.S. OTC labels before checking recalls. Report source facts and preserve uncertainty.",
     )
     transport = make_replay_transport() if replay else None
@@ -75,7 +75,7 @@ def create_server(*, replay: bool = False) -> MCPServer:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Start the OTC medicine MCP server over stdio.")
+    parser = argparse.ArgumentParser(description="Start the MedCoAI MCP server over stdio.")
     parser.add_argument("--replay", action="store_true", help="Use recorded sample data and scripted test outcomes.")
     args = parser.parse_args()
     # httpx logs URLs at INFO, and the optional FDA key is a query parameter.

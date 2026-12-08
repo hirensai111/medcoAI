@@ -36,7 +36,7 @@ def event(name: str, data: dict[str, Any]) -> str:
 def create_app(mode: Mode = "replay") -> FastAPI:
     if mode not in {"replay", "live"}:
         raise ValueError("OTC_MODE must be 'replay' or 'live'.")
-    app = FastAPI(title="OTC Medicine Assistant")
+    app = FastAPI(title="MedCoAI")
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
