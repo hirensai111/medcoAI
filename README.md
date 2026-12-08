@@ -17,11 +17,13 @@ Omit `--replay` for live openFDA requests. Set `OPENFDA_API_KEY` in the process 
 
 Replay uses selected fields from published FDA records and scripted no-match responses. Each response includes `data_mode` so the client can show when replay is active. An unsupported replay query produces a `replay_miss` error.
 
-## Run the photo analysis API
+## Run the MedCoAI workspace
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn otc_app.api:app --host 127.0.0.1 --port 8000
 ```
+
+Open [MedCoAI](http://127.0.0.1:8000/) and select an example to watch the analysis and MCP trace. In replay mode, each example uses a bundled synthetic image and a recorded transcription. In live mode, use Add photo or paste a package image. The [API console](http://127.0.0.1:8000/docs) is also available.
 
 `GET /health` reports the active mode and available replay cases. Send a photo and question as multipart form fields to `POST /analyze`. The response streams `reading`, `tool_start`, `tool_result`, and `answer` events. In replay mode, the selected case supplies a recorded transcription and seeded tool responses.
 

@@ -4,11 +4,12 @@ import json
 import logging
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import FastAPI, Form, HTTPException, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from .replay import READINGS, ReplayVisionAgent
 from .vision import DEFAULT_MODEL, AnalysisError, GeminiVisionAgent
@@ -16,6 +17,16 @@ from .workflow import analyze
 
 Mode = Literal["live", "replay"]
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+WEB = Path(__file__).with_name("web")
+WEB_ASSETS = {"styles.css": "text/css", "app.js": "text/javascript"}
+DEMO_FILES = {
+    "allegra-package": "allegra-180.png",
+    "confirmed-recall-lot": "systane-lot.png",
+    "generic-fallback": "allegra-180.png",
+    "no-label-match": "saridon.png",
+    "non-medicine": "candy-wrapper.png",
+    "wrong-strength": "dolo-650.png",
+}
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +48,22 @@ def create_app(mode: Mode = "replay") -> FastAPI:
     if mode not in {"replay", "live"}:
         raise ValueError("OTC_MODE must be 'replay' or 'live'.")
     app = FastAPI(title="MedCoAI")
+
+    @app.get("/", include_in_schema=False)
+    async def homepage() -> FileResponse:
+        return FileResponse(WEB / "index.html", media_type="text/html")
+
+    @app.get("/assets/{asset}", include_in_schema=False)
+    async def web_asset(asset: str) -> FileResponse:
+        if asset not in WEB_ASSETS:
+            raise HTTPException(status_code=404)
+        return FileResponse(WEB / asset, media_type=WEB_ASSETS[asset])
+
+    @app.get("/demo-images/{case}", include_in_schema=False)
+    async def demo_image(case: str) -> FileResponse:
+        if mode != "replay" or case not in DEMO_FILES:
+            raise HTTPException(status_code=404)
+        return FileResponse(WEB / "demo" / DEMO_FILES[case], media_type="image/png")
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
