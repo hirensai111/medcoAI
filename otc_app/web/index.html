@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-    <meta name="theme-color" content="#101015">
+    <meta name="theme-color" content="#0d0d0d">
     <meta name="color-scheme" content="dark">
     <title>MedCoAI · Medicine assistant</title>
     <link rel="stylesheet" href="/assets/styles.css">
@@ -11,59 +11,53 @@
 </head>
 <body>
     <svg class="icon-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-        <symbol id="i-brand" viewBox="0 0 24 24"><path d="M5 12h4l2-5 3 10 2-5h3"/><circle cx="12" cy="12" r="10"/></symbol>
+        <symbol id="i-brand" viewBox="0 0 24 24"><path d="M3 12h4l2.2-5 3.6 10 2.2-5h6"/></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-        <symbol id="i-workspace" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 9v11"/></symbol>
+        <symbol id="i-compose" viewBox="0 0 24 24"><path d="M12 20h8M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+        <symbol id="i-chat" viewBox="0 0 24 24"><path d="M12 3.5 13.6 9l5.4 1.6-5.4 1.6L12 17.7l-1.6-5.5L5 10.6 10.4 9 12 3.5ZM18.5 15l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3Z"/></symbol>
         <symbol id="i-trace" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M6 8v6a4 4 0 0 0 4 4h6m0-12h4m-2-2v4"/></symbol>
-        <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m4 17 5-4 4 3 4-5 3 3"/></symbol>
-        <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4v10l-8 4-8-4V7l8-4Zm0 8 8-4M4 7l8 4v10m-4-6 2 1"/></symbol>
+        <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9.5 4v16M15.5 10l-2 2 2 2"/></symbol>
+        <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4v10l-8 4-8-4V7l8-4Zm0 8 8-4M4 7l8 4v10"/></symbol>
+        <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6l-5.5 9.2A1.9 1.9 0 0 0 6.1 21h11.8a1.9 1.9 0 0 0 1.6-2.8L14 9V3M7.5 15h9"/></symbol>
         <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 8v5m0 4h.01M4 20h16a1 1 0 0 0 .9-1.45L12.9 4.5a1 1 0 0 0-1.8 0l-8 14.05A1 1 0 0 0 4 20Z"/></symbol>
         <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 22s7-4 7-11V6l-7-3-7 3v5c0 7 7 11 7 11Z"/><path d="m9 12 2 2 4-4"/></symbol>
         <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
         <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
         <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
         <symbol id="i-file" viewBox="0 0 24 24"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10l-7-7Zm0 0v7h7M8 14h8m-8 3h5"/></symbol>
-        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></symbol>
     </svg>
 
-    <header class="topbar">
-        <a class="brand" href="/" aria-label="MedCoAI home">
-            <span class="brand-icon"><svg class="icon"><use href="#i-brand"></use></svg></span>
-            <span>MedCo<span class="brand-accent">AI</span></span>
-        </a>
-        <div class="topbar-divider"></div>
-        <span class="topbar-title">Medicine assistant</span>
-        <div class="mode" aria-live="polite">
-            <span id="mode-dot" data-mode="loading" class="mode-dot"></span>
-            <span id="mode-label">Connecting</span>
-        </div>
-    </header>
+    <div id="shell" class="shell">
+        <aside class="sidebar" aria-label="Workspace navigation and examples">
+            <div class="sidebar-head">
+                <a class="brand" href="/" aria-label="MedCoAI home">
+                    <span class="brand-mark"><svg class="icon"><use href="#i-brand"></use></svg></span>
+                    <span class="brand-name label">MedCoAI</span>
+                </a>
+                <button id="sidebar-toggle" class="round-button sidebar-toggle" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
+                    <svg class="icon"><use href="#i-sidebar"></use></svg>
+                </button>
+            </div>
 
-    <div class="shell">
-        <aside class="sidebar" aria-label="Workspace navigation and demos">
-            <button id="new-analysis" class="new-button" type="button">
-                <svg class="icon"><use href="#i-plus"></use></svg> New chat
-            </button>
             <nav class="navigation" aria-label="Workspace">
-                <a href="#workspace" aria-current="page" class="nav-link nav-current"><svg class="icon"><use href="#i-workspace"></use></svg> Chat</a>
-                <a href="#trace-panel" id="trace-link" class="nav-link"><svg class="icon"><use href="#i-trace"></use></svg> Tool trace</a>
+                <a href="#workspace" aria-current="page" class="nav-link nav-current" title="Chat"><svg class="icon"><use href="#i-chat"></use></svg><span class="label">Chat</span></a>
+                <button type="button" id="trace-link" class="nav-link" title="Tool trace" aria-controls="trace-panel"><svg class="icon"><use href="#i-trace"></use></svg><span class="label">Tool trace</span></button>
             </nav>
+
             <section id="demo-section" class="demos" hidden>
                 <h2>Try an example</h2>
                 <button type="button" data-demo="allegra-package" class="demo">
-                    <span class="demo-icon purple"><svg class="icon"><use href="#i-box"></use></svg></span>
-                    <span><strong>Allegra Allergy</strong><small>Verified label</small></span>
-                    <svg class="icon demo-arrow"><use href="#i-chevron"></use></svg>
+                    <span class="demo-icon" data-tone="neutral"><svg class="icon"><use href="#i-box"></use></svg></span>
+                    <span class="demo-text"><strong>Allegra Allergy</strong><small>Verified label</small></span>
                 </button>
                 <button type="button" data-demo="wrong-strength" class="demo">
-                    <span class="demo-icon amber"><svg class="icon"><use href="#i-alert"></use></svg></span>
-                    <span><strong>Dolo 650</strong><small>Strength mismatch</small></span>
-                    <svg class="icon demo-arrow"><use href="#i-chevron"></use></svg>
+                    <span class="demo-icon" data-tone="warning"><svg class="icon"><use href="#i-alert"></use></svg></span>
+                    <span class="demo-text"><strong>Dolo 650</strong><small>Strength mismatch</small></span>
                 </button>
                 <button type="button" data-demo="confirmed-recall-lot" class="demo">
-                    <span class="demo-icon mint"><svg class="icon"><use href="#i-check"></use></svg></span>
-                    <span><strong>Systane Ultra PF</strong><small>Recalled lot</small></span>
-                    <svg class="icon demo-arrow"><use href="#i-chevron"></use></svg>
+                    <span class="demo-icon" data-tone="success"><svg class="icon"><use href="#i-check"></use></svg></span>
+                    <span class="demo-text"><strong>Systane Ultra PF</strong><small>Recalled lot</small></span>
                 </button>
                 <details class="more-demos">
                     <summary>More examples</summary>
@@ -72,36 +66,46 @@
                     <button type="button" data-demo="non-medicine" class="extra-demo">Non-medicine image</button>
                 </details>
             </section>
-            <p class="sidebar-foot"><svg class="icon"><use href="#i-check"></use></svg> U.S. over-the-counter medicines</p>
+
+            <section class="promise-card" aria-labelledby="promise-heading">
+                <span class="promise-icon"><svg class="icon"><use href="#i-check"></use></svg></span>
+                <h2 id="promise-heading">Label-verified answers</h2>
+                <p>Every reply is checked against FDA label and recall records for U.S. OTC medicines.</p>
+                <button id="new-analysis" class="metal-button" type="button">New chat</button>
+            </section>
         </aside>
 
         <main id="workspace" class="workspace" data-state="idle" aria-label="Medicine workspace">
+            <header class="topbar">
+                <div class="mode" aria-live="polite">
+                    <span id="mode-dot" data-mode="loading" class="mode-dot"></span>
+                    <span id="mode-label">Connecting</span>
+                </div>
+                <div class="rail" aria-label="Chat tools">
+                    <button id="rail-new" type="button" class="round-button" aria-label="Start a new chat" title="New chat"><svg class="icon"><use href="#i-compose"></use></svg></button>
+                    <button id="trace-toggle" type="button" class="round-button" aria-controls="trace-panel" aria-expanded="false" aria-label="Open tool trace" title="Tool trace">
+                        <svg class="icon"><use href="#i-trace"></use></svg>
+                        <span id="trace-badge" class="badge" hidden>0</span>
+                    </button>
+                </div>
+            </header>
+
             <div class="workspace-inner">
                 <section id="hero" class="hero">
-                    <div class="companion-scene">
-                        <div class="companion-dots"></div>
-                        <div class="companion-orbit"></div>
-                        <div class="companion-glint"></div>
-                        <div class="companion" role="img" aria-label="MedCoAI companion with two glowing eyes and a smile">
-                            <div class="companion-shell">
-                                <div class="companion-visor"><i></i><i></i><b></b></div>
-                            </div>
-                            <span class="companion-ear left"></span><span class="companion-ear right"></span>
-                        </div>
-                        <div class="companion-shadow"></div>
+                    <div class="orb-scene" aria-hidden="true">
+                        <div class="orb-dots"></div>
+                        <div class="orb"></div>
                     </div>
-                    <h1>Meet your medicine<br><em>companion.</em></h1>
-                    <p>Ask a question or add a medicine photo to check the label, ingredients, and recalls.</p>
+                    <h1>
+                        <span class="line">Let’s get <span class="dim">started.</span></span>
+                        <span class="line sub">What can I check <span class="dim">for you today?</span></span>
+                    </h1>
                 </section>
 
                 <section id="analysis" class="analysis" hidden aria-label="Medicine chat">
                     <div class="analysis-header">
-                        <span class="mini-avatar" aria-hidden="true"><i></i><i></i></span>
+                        <span class="mini-orb" aria-hidden="true"></span>
                         <div><h1>MedCoAI</h1><p id="run-status" role="status">Ready</p></div>
-                        <div class="compact-chat-actions">
-                            <a href="#trace-panel" class="icon-button" title="Tool trace" aria-label="View tool trace"><svg class="icon"><use href="#i-trace"></use></svg></a>
-                            <a href="/" class="icon-button" title="New chat" aria-label="Start a new chat"><svg class="icon"><use href="#i-plus"></use></svg></a>
-                        </div>
                     </div>
                     <div id="chat-scroll" class="chat-scroll">
                         <div id="transcript" class="transcript" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions text"></div>
@@ -112,10 +116,13 @@
                     <div id="attachment" class="attachment" hidden>
                         <img id="attachment-image" alt="Selected medicine package">
                         <span id="attachment-name"></span>
-                        <button type="button" class="icon-button remove-file" id="remove-file" aria-label="Remove photo"><svg class="icon"><use href="#i-close"></use></svg></button>
+                        <button type="button" class="round-button remove-file" id="remove-file" aria-label="Remove photo"><svg class="icon"><use href="#i-close"></use></svg></button>
                     </div>
-                    <label class="sr-only" for="question">Question about the medicine</label>
-                    <textarea id="question" name="question" rows="2" maxlength="1000" placeholder="Ask about a medicine…" enterkeyhint="send"></textarea>
+                    <div class="question-row">
+                        <svg class="icon spark" aria-hidden="true"><use href="#i-chat"></use></svg>
+                        <label class="sr-only" for="question">Question about the medicine</label>
+                        <textarea id="question" name="question" rows="2" maxlength="1000" placeholder="Ask about a medicine, or add a package photo…" enterkeyhint="send"></textarea>
+                    </div>
                     <div id="replay-control" class="replay-control" hidden>
                         <label for="replay-picker">Replay case</label>
                         <select id="replay-picker"><option value="">Select a demo case</option></select>
@@ -123,12 +130,14 @@
                     <div id="form-error" class="form-error" role="alert" hidden></div>
                     <div class="composer-actions">
                         <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" tabindex="-1" aria-label="Upload photo">
-                        <button id="file-button" class="attachment-button" type="button"><svg class="icon"><use href="#i-photo"></use></svg><span>Add photo</span></button>
+                        <button id="file-button" class="round-button add-photo" type="button" aria-label="Add a package photo" title="Add a package photo"><svg class="icon"><use href="#i-plus"></use></svg></button>
                         <div class="prompts" aria-label="Example questions">
-                            <button type="button" data-prompt="What is in this medicine?">Ingredients</button>
-                            <button type="button" data-prompt="Has this medicine been recalled?">Check recalls</button>
+                            <button type="button" data-prompt="What is this medicine?"><svg class="icon" data-tint="amber"><use href="#i-box"></use></svg>Identify</button>
+                            <button type="button" data-prompt="What is in this medicine?"><svg class="icon" data-tint="rose"><use href="#i-flask"></use></svg>Ingredients</button>
+                            <button type="button" data-prompt="Has this medicine been recalled?"><svg class="icon" data-tint="green"><use href="#i-check"></use></svg>Check recalls</button>
+                            <button type="button" data-prompt="What are the warnings for this medicine?"><svg class="icon" data-tint="orange"><use href="#i-alert"></use></svg>Warnings</button>
                         </div>
-                        <button id="stop-button" type="button" class="icon-button stop-button" aria-label="Stop response" title="Stop response" hidden><svg class="icon"><use href="#i-stop"></use></svg></button>
+                        <button id="stop-button" type="button" class="send-button stop-button" aria-label="Stop response" title="Stop response" hidden><svg class="icon"><use href="#i-stop"></use></svg></button>
                         <button id="send-button" type="submit" class="send-button" aria-label="Send message" title="Send message"><svg class="icon"><use href="#i-arrow"></use></svg></button>
                     </div>
                 </form>
@@ -136,16 +145,24 @@
             </div>
         </main>
 
-        <aside id="trace-panel" class="trace-panel" tabindex="-1" aria-labelledby="trace-heading">
+        <div id="trace-scrim" class="trace-scrim" hidden></div>
+        <aside id="trace-panel" class="trace-panel" tabindex="-1" aria-labelledby="trace-heading" inert>
             <div class="trace-header">
                 <span class="trace-mark"><svg class="icon"><use href="#i-trace"></use></svg></span>
-                <div><h2 id="trace-heading">Tool trace</h2><p>Live MCP activity</p></div>
-                <span id="trace-count" class="trace-count" aria-label="Tool call count">0</span>
+                <div><h2 id="trace-heading">Live trace</h2><p>Every model, MCP, and tool step</p></div>
+                <span id="trace-count" class="trace-count" aria-label="Steps in the latest reply">0</span>
+                <button id="trace-close" type="button" class="round-button trace-close" aria-label="Hide tool trace" title="Hide"><svg class="icon"><use href="#i-close"></use></svg></button>
             </div>
+            <ul class="trace-legend" aria-label="Step types">
+                <li><span class="trace-kind" data-kind="model">Model</span> Gemini call</li>
+                <li><span class="trace-kind" data-kind="mcp">MCP</span> server session</li>
+                <li><span class="trace-kind" data-kind="tool">Tool</span> MCP tool call</li>
+                <li><span class="trace-kind" data-kind="agent">Agent</span> app decision</li>
+            </ul>
             <div id="trace-empty" class="trace-empty">
                 <span class="trace-empty-icon"><svg class="icon"><use href="#i-file"></use></svg></span>
-                <h3>Waiting for analysis</h3>
-                <p>Tool inputs, results, and timing will appear here.</p>
+                <h3>No steps yet</h3>
+                <p>Ask a question to see each step’s inputs, output or error, and timing.</p>
             </div>
             <div id="trace-list" class="trace-list" aria-live="polite"></div>
         </aside>

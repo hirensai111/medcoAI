@@ -26,7 +26,14 @@ const ui = {
   stop: at("stop-button"),
   formError: at("form-error"),
   newAnalysis: at("new-analysis"),
+  railNew: at("rail-new"),
   traceLink: at("trace-link"),
+  traceToggle: at("trace-toggle"),
+  traceBadge: at("trace-badge"),
+  traceClose: at("trace-close"),
+  traceScrim: at("trace-scrim"),
+  shell: at("shell"),
+  sidebarToggle: at("sidebar-toggle"),
   replayPicker: at("replay-picker"),
   replayControl: at("replay-control"),
   demoSection: at("demo-section"),
@@ -49,6 +56,20 @@ const CASE_LABELS = {
 const TOOL_LABELS = {
   lookup_drug_label: "Look up drug label",
   check_recalls: "Check FDA recalls",
+};
+const KIND_LABELS = {model: "Model", mcp: "MCP", tool: "Tool", agent: "Agent"};
+const SOURCE_LABELS = {
+  label: ["FDA label", "fda"],
+  recall: ["FDA recall records", "fda"],
+  photo: ["Your package photo", "neutral"],
+  general: ["General knowledge · not from FDA records", "general"],
+};
+const STEP_STATES = {
+  working: ["Running", "neutral"],
+  ok: ["Done", "success"],
+  skipped: ["Skipped", "neutral"],
+  rejected: ["Rejected", "error"],
+  error: ["Error", "error"],
 };
 const TOOL_STATES = {
   working: ["Running", "neutral"],
@@ -77,7 +98,7 @@ const state = {
   file: null,
   previewUrl: null,
   activeRun: null,
-  trace: new Map(),
+  turns: [],
   chatImages: new Set(),
 };
 
@@ -221,6 +242,18 @@ function renderAnswer(run, answer) {
   run.reply.turn.dataset.status = answer.status === "error" ? "error" : "complete";
   run.reply.message.textContent = answer.message || "I couldn’t find a label-backed answer to that question.";
 
+  if (answer.answered_by === "model" && answer.sources?.length) {
+    const basis = element("div", "answer-basis");
+    basis.setAttribute("aria-label", "Where this answer comes from");
+    for (const source of answer.sources) {
+      const [label, tone] = SOURCE_LABELS[source] || [source, "neutral"];
+      const chip = element("span", "basis-chip", label);
+      chip.dataset.tone = tone;
+      basis.append(chip);
+    }
+    run.reply.content.append(basis);
+  }
+
   const sources = element("div", "chat-sources");
   sourceLink(sources, answer.label?.source_url, "Official drug label");
   const matched = (answer.recall_check?.recalls || []).filter((record) => record.package_match && record.lot_match === "match");
@@ -258,10 +291,7 @@ function renderAnswer(run, answer) {
   }
   ui.workspace.dataset.state = answer.status === "error" ? "error" : "complete";
   setRunStatus(answer.status === "error" ? "Lookup error" : "Ready for a follow-up", answer.status === "error" ? "error" : "neutral");
-  if (!state.trace.size) {
-    const hint = answer.label ? "This reply reused the verified label in this chat." : "There were no tool calls for this reply.";
-    setEmptyTrace("No tools called", hint);
-  }
+  if (run.turn) finishTraceTurn(run.turn, answer.status === "error" ? "Lookup error" : null);
   if (atBottom) scrollChatToBottom();
 }
 
@@ -271,44 +301,130 @@ function traceBlock(title, value) {
   return block;
 }
 
-function renderTrace(data, finished) {
-  let row = state.trace.get(data.id);
-  if (!row) {
-    row = element("details", "trace-item");
-    const summary = element("summary");
-    const name = element("span", "trace-name");
-    name.append(
-      element("span", "trace-step", String(data.id).padStart(2, "0")),
-      element("span", "trace-tool", TOOL_LABELS[data.tool] || data.tool),
-    );
-    summary.append(name, element("span", "trace-time"), element("span", "trace-status pill"));
-    const body = element("div", "trace-body");
-    body.append(element("code", "trace-id", data.tool), traceBlock("Inputs", data.inputs));
-    row.append(summary, body);
-    state.trace.set(data.id, row);
-    ui.traceList.append(row);
-  }
-  const [label, tone] = TOOL_STATES[finished ? data.result.status : "working"] || ["Complete", "neutral"];
-  const status = row.querySelector(".trace-status");
-  status.textContent = label;
-  status.dataset.tone = tone;
-  row.dataset.status = finished ? data.result.status : "working";
-  if (finished) {
-    row.querySelector(".trace-time").textContent = data.elapsed_ms + " ms";
-    row.querySelector(".trace-body").append(traceBlock(data.result.status === "error" ? "Error" : "Result", data.result));
-  }
-  ui.traceCount.textContent = String(state.trace.size);
-  ui.traceEmpty.hidden = true;
+function duration(ms) {
+  return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + " s";
 }
 
-function markPendingTrace(label, tone) {
-  for (const row of state.trace.values()) {
-    if (row.dataset.status !== "working") continue;
-    const status = row.querySelector(".trace-status");
-    status.textContent = label;
-    status.dataset.tone = tone;
-    row.dataset.status = label.toLowerCase();
+function stepLabel(data) {
+  return data.kind === "tool" ? TOOL_LABELS[data.tool] || data.tool : data.label || data.step;
+}
+
+function stepSource(data) {
+  if (data.kind === "tool") return "MCP tool · " + data.tool;
+  if (data.provider) return KIND_LABELS[data.kind] + " · " + data.provider;
+  return (KIND_LABELS[data.kind] || data.kind) + " · " + data.step;
+}
+
+function startTraceTurn(question, reply) {
+  for (const turn of state.turns) turn.group.open = false;
+  const index = state.turns.length + 1;
+  const group = element("details", "trace-turn");
+  group.open = true;
+  const summary = element("summary");
+  const title = element("span", "trace-turn-title");
+  title.append(element("span", "trace-turn-index", "Q" + index), element("span", "trace-turn-question", question));
+  const meta = element("span", "trace-turn-meta", "Running…");
+  summary.append(title, meta);
+  const list = element("ol", "trace-steps");
+  group.append(summary, list);
+  ui.traceList.append(group);
+  ui.traceEmpty.hidden = true;
+  const turn = {index, group, list, meta, reply, rows: new Map(), tools: 0, models: 0, started: performance.now()};
+  state.turns.push(turn);
+  updateTraceCounts(turn);
+  return turn;
+}
+
+function renderStep(turn, data, finished) {
+  const isTool = data.kind === "tool";
+  let row = turn.rows.get(data.id);
+  if (!row) {
+    const item = element("li", "trace-item");
+    item.dataset.kind = data.kind;
+    const disclosure = element("details");
+    const summary = element("summary");
+    const kind = element("span", "trace-kind", KIND_LABELS[data.kind] || data.kind);
+    kind.dataset.kind = data.kind;
+    const name = element("span", "trace-name");
+    name.append(element("span", "trace-step", String(data.id).padStart(2, "0")), element("span", "trace-tool", stepLabel(data)));
+    const status = element("span", "trace-status pill");
+    const time = element("span", "trace-time");
+    summary.append(kind, name, time, status);
+    const body = element("div", "trace-body");
+    body.append(element("code", "trace-id", stepSource(data)));
+    if (data.inputs?.reason) body.append(element("p", "trace-reason", data.inputs.reason));
+    body.append(traceBlock("Inputs", data.inputs));
+    disclosure.append(summary, body);
+    item.append(disclosure);
+    turn.list.append(item);
+
+    const chip = element("li", "step-chip");
+    chip.dataset.kind = data.kind;
+    const chipTime = element("span", "step-time");
+    chip.append(element("span", "step-dot"), element("span", "step-kind", KIND_LABELS[data.kind] || data.kind),
+      element("span", "step-label", stepLabel(data)), chipTime);
+    turn.reply.stepList.append(chip);
+
+    row = {item, body, status, time, chip, chipTime};
+    turn.rows.set(data.id, row);
+    if (isTool) turn.tools += 1;
+    if (data.kind === "model") turn.models += 1;
   }
+  const outcome = finished ? (isTool ? data.result.status : data.status) : "working";
+  const [label, tone] = (isTool ? TOOL_STATES : STEP_STATES)[outcome] || ["Complete", "neutral"];
+  row.status.textContent = label;
+  row.status.dataset.tone = tone;
+  row.item.dataset.status = outcome;
+  row.chip.dataset.status = outcome;
+  row.chip.dataset.tone = tone;
+  if (finished) {
+    row.time.textContent = duration(data.elapsed_ms);
+    row.chipTime.textContent = duration(data.elapsed_ms);
+    const failed = outcome === "error" || outcome === "rejected";
+    row.body.append(traceBlock(failed ? "Error" : isTool ? "Result" : "Output", isTool ? data.result : data.output));
+  } else {
+    turn.reply.stepSummary.textContent = stepLabel(data) + "…";
+  }
+  updateTraceCounts(turn);
+}
+
+function finishTraceTurn(turn, problem = null) {
+  if (turn.finished) return;
+  turn.finished = true;
+  const total = performance.now() - turn.started;
+  const steps = turn.rows.size;
+  const parts = [steps + (steps === 1 ? " step" : " steps"), turn.tools + (turn.tools === 1 ? " tool call" : " tool calls"), duration(total)];
+  turn.meta.textContent = (problem ? problem + " · " : "") + parts.join(" · ");
+  turn.group.dataset.status = problem ? "problem" : "complete";
+  turn.reply.stepSummary.textContent = (problem ? problem + " · " : "") + parts.join(" · ");
+  turn.reply.steps.open = false;
+  turn.reply.steps.dataset.state = "done";
+}
+
+function markPendingTrace(turn, label, tone) {
+  if (!turn) return;
+  for (const row of turn.rows.values()) {
+    if (row.item.dataset.status !== "working") continue;
+    row.status.textContent = label;
+    row.status.dataset.tone = tone;
+    row.item.dataset.status = label.toLowerCase();
+    row.chip.dataset.status = label.toLowerCase();
+    row.chip.dataset.tone = tone;
+  }
+  finishTraceTurn(turn, label);
+}
+
+function updateTraceCounts(turn) {
+  const count = turn ? turn.rows.size : 0;
+  ui.traceCount.textContent = String(count);
+  ui.traceBadge.textContent = String(count);
+  ui.traceBadge.hidden = !count;
+}
+
+function inspectTurn(turn) {
+  setTraceOpen(true);
+  for (const other of state.turns) other.group.open = other === turn;
+  turn.group.scrollIntoView({block: "start", behavior: "smooth"});
 }
 
 function setRunStatus(message, tone = "neutral") {
@@ -319,11 +435,6 @@ function setRunStatus(message, tone = "neutral") {
 function formError(message = "") {
   ui.formError.textContent = message;
   ui.formError.hidden = !message;
-}
-
-function setEmptyTrace(title, hint) {
-  ui.traceEmpty.querySelector("h3").textContent = title;
-  ui.traceEmpty.querySelector("p").textContent = hint;
 }
 
 function nearBottom() {
@@ -349,14 +460,23 @@ function appendReply(question) {
   assistantTurn.setAttribute("aria-label", "MedCoAI");
   const avatar = element("span", "chat-avatar");
   avatar.setAttribute("aria-hidden", "true");
-  avatar.append(element("i"), element("i"));
   const content = element("div", "chat-reply");
   const message = element("p", "chat-text", "Thinking…");
-  content.append(element("p", "chat-speaker", "MedCoAI"), message);
+  const steps = element("details", "chat-steps");
+  steps.open = true;
+  steps.dataset.state = "working";
+  const stepSummary = element("span", "chat-steps-summary", "Starting…");
+  const summary = element("summary");
+  summary.append(stepSummary);
+  const stepList = element("ol", "chat-steps-list");
+  const inspect = element("button", "inspect-button", "Inspect in trace");
+  inspect.type = "button";
+  steps.append(summary, stepList, inspect);
+  content.append(element("p", "chat-speaker", "MedCoAI"), steps, message);
   assistantTurn.append(avatar, content);
   ui.transcript.append(userTurn, assistantTurn);
   scrollChatToBottom();
-  return {turn: assistantTurn, userContent, content, message};
+  return {turn: assistantTurn, userContent, content, message, steps, stepSummary, stepList, inspect};
 }
 
 function showSentPhoto(reply, file) {
@@ -383,7 +503,7 @@ function updateControls() {
   ui.removeFile.disabled = busy;
   ui.replayControl.hidden = state.health?.mode !== "replay" || !state.file;
   ui.replayPicker.disabled = busy;
-  ui.question.placeholder = state.conversationId ? "Ask a follow-up…" : "Ask about a medicine…";
+  ui.question.placeholder = state.conversationId ? "Ask a follow-up…" : "Ask about a medicine, or add a package photo…";
   ui.composer.setAttribute("aria-busy", String(busy));
   for (const button of ui.demos) button.disabled = busy || !state.health;
   for (const button of ui.prompts) button.disabled = busy;
@@ -419,11 +539,10 @@ function receiveFile(file) {
 }
 
 function clearTrace() {
-  state.trace.clear();
+  state.turns = [];
   ui.traceList.replaceChildren();
-  ui.traceCount.textContent = "0";
+  updateTraceCounts(null);
   ui.traceEmpty.hidden = false;
-  setEmptyTrace("Waiting for analysis", "Tool calls for the latest reply appear here.");
 }
 
 function resetAnalysisView() {
@@ -488,10 +607,11 @@ function receiveEvent(run, type, payload) {
   } else if (type === "reading") {
     run.reading = payload;
     setRunStatus("Package read");
-  } else if (type === "tool_start" || type === "tool_result") {
-    const finished = type === "tool_result";
-    renderTrace(payload, finished);
-    if (!finished) setRunStatus(TOOL_LABELS[payload.tool] || payload.tool);
+  } else if (type === "tool_start" || type === "tool_result" || type === "step_start" || type === "step_result") {
+    const finished = type.endsWith("_result");
+    const data = type.startsWith("tool_") ? {kind: "tool", ...payload} : payload;
+    renderStep(run.turn, data, finished);
+    if (!finished) setRunStatus(stepLabel(data));
   } else if (type === "answer") {
     renderAnswer(run, payload);
   }
@@ -510,10 +630,11 @@ async function sendMessage(demoCase = "") {
   ui.workspace.dataset.state = "working";
   ui.hero.hidden = true;
   ui.analysis.hidden = false;
-  const run = {controller, reading: null, reply: appendReply(question)};
+  const reply = appendReply(question);
+  const run = {controller, reading: null, reply, turn: startTraceTurn(question, reply)};
+  reply.inspect.addEventListener("click", () => inspectTurn(run.turn));
   state.activeRun = run;
   formError();
-  clearTrace();
   ui.question.value = "";
   setRunStatus(demoCase ? "Loading example" : state.file ? "Reading the package" : "Thinking");
   updateControls();
@@ -547,13 +668,13 @@ async function sendMessage(demoCase = "") {
     if (state.activeRun !== run) return;
     if (!ui.question.value.trim()) ui.question.value = question;
     if (signal.aborted) {
-      markPendingTrace("Stopped", "neutral");
+      markPendingTrace(run.turn, "Stopped", "neutral");
       ui.workspace.dataset.state = "complete";
       run.reply.turn.dataset.status = "stopped";
       run.reply.message.textContent = "Response stopped. You can send the question again when you're ready.";
       setRunStatus("Response stopped");
     } else {
-      markPendingTrace("Interrupted", "error");
+      markPendingTrace(run.turn, "Interrupted", "error");
       ui.workspace.dataset.state = "error";
       run.reply.turn.dataset.status = "error";
       run.reply.message.textContent = error.message || "I couldn’t finish that reply. Please try again.";
@@ -617,16 +738,84 @@ function startNewChat(event) {
   ui.question.focus();
 }
 
-function focusTrace(event) {
+// Wide screens pin the trace beside the chat; narrower ones open it as a drawer.
+const pinnedTrace = window.matchMedia("(min-width: 1200px)");
+let traceOpener = null;
+
+function storedTracePreference() {
+  try {
+    return localStorage.getItem("medcoai.trace");
+  } catch {
+    return null;
+  }
+}
+
+function setTraceOpen(open, {remember = true} = {}) {
+  const wasOpen = ui.tracePanel.dataset.open === "true";
+  const drawer = !pinnedTrace.matches;
+  ui.shell.dataset.trace = open ? "open" : "closed";
+  ui.tracePanel.dataset.open = String(open);
+  ui.tracePanel.inert = !open;
+  ui.traceScrim.hidden = !open || !drawer;
+  ui.traceToggle.setAttribute("aria-expanded", String(open));
+  const label = open ? "Hide tool trace" : "Show tool trace";
+  ui.traceToggle.setAttribute("aria-label", label);
+  ui.traceToggle.title = label;
+  if (remember && !drawer) {
+    try {
+      localStorage.setItem("medcoai.trace", open ? "open" : "closed");
+    } catch {
+      // Storage can be unavailable in private windows.
+    }
+  }
+  if (!drawer || open === wasOpen) return;
+  if (open) {
+    traceOpener = document.activeElement;
+    ui.tracePanel.focus({preventScroll: true});
+  } else if (traceOpener && document.contains(traceOpener)) {
+    traceOpener.focus({preventScroll: true});
+  }
+}
+
+function toggleTrace(event) {
   event.preventDefault();
-  ui.tracePanel.scrollIntoView({block: "start"});
-  ui.tracePanel.focus({preventScroll: true});
+  setTraceOpen(ui.tracePanel.dataset.open !== "true");
+}
+
+function defaultTraceState() {
+  setTraceOpen(pinnedTrace.matches && storedTracePreference() !== "closed", {remember: false});
+}
+pinnedTrace.addEventListener("change", defaultTraceState);
+defaultTraceState();
+
+function setSidebar(collapsed) {
+  ui.shell.dataset.sidebar = collapsed ? "collapsed" : "expanded";
+  ui.sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+  const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+  ui.sidebarToggle.setAttribute("aria-label", label);
+  ui.sidebarToggle.title = label;
+  try {
+    localStorage.setItem("medcoai.sidebar", collapsed ? "collapsed" : "expanded");
+  } catch {
+    // Storage can be unavailable in private windows; the toggle still works.
+  }
 }
 
 ui.newAnalysis.addEventListener("click", startNewChat);
-ui.traceLink.addEventListener("click", focusTrace);
-document.querySelector('.compact-chat-actions a[href="/"]')?.addEventListener("click", startNewChat);
-document.querySelector('.compact-chat-actions a[href="#trace-panel"]')?.addEventListener("click", focusTrace);
+ui.railNew.addEventListener("click", startNewChat);
+ui.traceLink.addEventListener("click", toggleTrace);
+ui.traceToggle.addEventListener("click", toggleTrace);
+ui.traceClose.addEventListener("click", () => setTraceOpen(false));
+ui.traceScrim.addEventListener("click", () => setTraceOpen(false));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && ui.tracePanel.dataset.open === "true" && !pinnedTrace.matches) setTraceOpen(false);
+});
+ui.sidebarToggle.addEventListener("click", () => setSidebar(ui.shell.dataset.sidebar !== "collapsed"));
+try {
+  if (localStorage.getItem("medcoai.sidebar") === "collapsed") setSidebar(true);
+} catch {
+  // Ignore unavailable storage.
+}
 ui.question.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !ui.send.disabled) {
     event.preventDefault();
