@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 from .vision import PrintedIngredient, Reading, ToolRequest
@@ -46,9 +45,7 @@ class ReplayVisionAgent:
         self.reading = READINGS[case]
 
     async def read_image(self, image: bytes, mime_type: str, question: str) -> Reading:
-        return self.reading.model_copy(update={
-            "recall_requested": bool(re.search(r"\brecall(?:s|ed)?\b", question, re.I)),
-        })
+        return self.reading
 
     async def request_tool(self, tool: ToolRequest) -> dict[str, Any]:
         return tool.arguments

@@ -26,11 +26,11 @@ def events(response):
 
 
 class AnalysisApiTests(unittest.IsolatedAsyncioTestCase):
-    async def run_case(self, case):
+    async def run_case(self, case, question=QUESTION):
         transport = httpx.ASGITransport(app=create_app("replay"))
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             response = await client.post(
-                "/analyze", data={"question": QUESTION, "replay_case": case},
+                "/analyze", data={"question": question, "replay_case": case},
                 files={"image": ("medicine.png", PNG, "image/png")},
             )
         self.assertEqual(response.status_code, 200)
@@ -44,9 +44,18 @@ class AnalysisApiTests(unittest.IsolatedAsyncioTestCase):
             ["reading", "tool_start", "tool_result", "tool_start", "tool_result", "answer"],
         )
         self.assertEqual(rows[0][1]["data_mode"], "replay")
+        self.assertTrue(rows[0][1]["recall_requested"])
         self.assertEqual(rows[1][1]["tool"], "lookup_drug_label")
         self.assertEqual(rows[3][1]["tool"], "check_recalls")
         self.assertEqual(rows[-1][1]["recall_check"]["recalls"][0]["lot_match"], "match")
+
+    async def test_explicit_recall_opt_out_keeps_lookup_label_only(self):
+        rows = await self.run_case("allegra-package", "What is this medicine? Please do not check recalls.")
+        self.assertFalse(rows[0][1]["recall_requested"])
+        self.assertEqual(
+            [data["tool"] for name, data in rows if name == "tool_start"], ["lookup_drug_label"]
+        )
+        self.assertIsNone(rows[-1][1]["recall_check"])
 
     async def test_brand_miss_falls_back_once(self):
         rows = await self.run_case("generic-fallback")

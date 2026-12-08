@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -13,6 +14,8 @@ from mcp.client.stdio import StdioServerParameters
 from .vision import AnalysisError, Reading, ToolRequest, VisionAgent
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+RECALL_MENTION = re.compile(r"\brecall(?:s|ed)?\b", re.I)
+RECALL_OPT_OUT = re.compile(r"\b(?:do\s+not|don['’]t|skip|without)\b[^.!?]{0,45}\brecalls?\b", re.I)
 
 
 def label_request(reading: Reading, *, generic: bool) -> ToolRequest:
@@ -86,6 +89,10 @@ async def analyze(
     agent: VisionAgent, image: bytes, mime_type: str, question: str, *, replay: bool,
 ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     reading = await agent.read_image(image, mime_type, question)
+    recall_requested = bool(reading.recall_requested or RECALL_MENTION.search(question))
+    if RECALL_OPT_OUT.search(question):
+        recall_requested = False
+    reading = reading.model_copy(update={"recall_requested": recall_requested})
     yield "reading", {"data_mode": "replay" if replay else "live", **reading.model_dump(exclude_none=True)}
     if reading.kind != "medicine" or not (reading.brand or reading.generic):
         is_other = reading.kind == "non_medicine"
