@@ -8,17 +8,19 @@ from secrets import token_urlsafe
 from time import monotonic, perf_counter
 from typing import Any
 
-from mcp import Client
-
 from .answers import answer_question, mentions_different_product
-from .vision import Reading, VisionAgent
+from .assistant import converse, normalize
+from .mcp_connection import McpConnection
+from .trace import Steps, provider_name
+from .vision import AnalysisError, Reading, VisionAgent
 from .workflow import (
     analyze,
+    error_output,
     format_answer,
-    mcp_parameters,
+    mcp_tool_call,
+    model_tool_request,
+    open_mcp,
     recall_request,
-    request_arguments,
-    tool_result,
     wants_recall,
 )
 
@@ -45,14 +47,25 @@ class Conversation:
     replay_case: str | None = None
     reading: dict[str, Any] | None = None
     evidence: dict[str, Any] = field(default_factory=dict)
-    history: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=8))
+    history: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=12))
     recall_since: int | None = None
+    # Products the model looked up by name in this chat, keyed by the name asked for.
+    lookups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Verified products from earlier photos, so the model can compare them.
+    previous_labels: list[dict[str, Any]] = field(default_factory=list)
 
-    def start_package(self, replay_case: str | None) -> None:
+    def start_package(self, replay_case: str | None, *, keep_history: bool = False) -> None:
+        label = self.evidence.get("label")
+        if keep_history and label:
+            brief = {key: label.get(key) for key in ("brand", "generic", "manufacturer", "active_ingredients", "purpose")}
+            self.previous_labels = [brief, *self.previous_labels][:2]
+        elif not keep_history:
+            self.previous_labels = []
+            self.lookups = {}
+            self.history.clear()
         self.replay_case = replay_case
         self.reading = None
         self.evidence = {}
-        self.history.clear()
         self.recall_since = None
 
 
@@ -90,19 +103,116 @@ class ChatStore:
         chat.last_active = monotonic()
 
 
+class SelectionRecorder:
+    """Passes label-excerpt selection through to the model and records each call for the trace."""
+
+    def __init__(self, agent: Any) -> None:
+        self._agent = agent
+        self.calls: list[dict[str, Any]] = []
+
+    def __getattr__(self, name: str) -> Any:
+        if name != "select_label_evidence" or not hasattr(self._agent, name):
+            raise AttributeError(name)
+
+        async def select(question: str, brand: str, excerpts: Any, history: Any) -> list[int]:
+            started = perf_counter()
+            try:
+                picked = await self._agent.select_label_evidence(question, brand, excerpts, history)
+            except AnalysisError as error:
+                self.calls.append({"status": "error", **error_output(error), "elapsed_ms": elapsed_since(started)})
+                raise
+            self.calls.append({
+                "status": "ok", "selected_excerpts": [excerpts[index] for index in picked],
+                "elapsed_ms": elapsed_since(started),
+            })
+            return picked
+
+        return select
+
+
+def elapsed_since(started: float) -> int:
+    return round((perf_counter() - started) * 1000)
+
+
+def evidence_summary(evidence: dict[str, Any]) -> dict[str, Any]:
+    label = evidence.get("label") or {}
+    recall = evidence.get("recall_check") or {}
+    return {
+        "label_status": evidence.get("status", "none"),
+        "verified_label": label.get("brand"),
+        "recall_check": recall.get("status"),
+    }
+
+
+def chat_context(chat: Conversation) -> dict[str, Any]:
+    """Everything verified so far in this chat, as the model's CONTEXT block."""
+    context: dict[str, Any] = {}
+    if chat.reading:
+        context["photo_transcription"] = {
+            key: value for key, value in chat.reading.items()
+            if key not in {"data_mode", "recall_requested", "since_year"}
+        }
+    evidence = chat.evidence
+    if evidence:
+        context["photo_lookup"] = {"status": evidence.get("status"), "summary": evidence.get("message")}
+        if evidence.get("label"):
+            context["verified_label"] = evidence["label"]
+        if evidence.get("candidates"):
+            context["candidate_labels"] = evidence["candidates"]
+        if evidence.get("recall_check"):
+            context["recall_search"] = evidence["recall_check"]
+    if chat.lookups:
+        context["name_lookups"] = chat.lookups
+    if chat.previous_labels:
+        context["earlier_products_in_chat"] = chat.previous_labels
+    if not context:
+        context["note"] = "No medicine photo has been shared in this chat yet."
+    return context
+
+
+def record_tool_result(
+    chat: Conversation, name: str, arguments: dict[str, Any], result: dict[str, Any], turn: dict[str, Any],
+) -> None:
+    """Keep what a model-requested tool returned, so later turns can use it."""
+    primary = chat.evidence.get("label") or {}
+    primary_names = {normalize(value) for value in (primary.get("brand"), (chat.reading or {}).get("brand")) if value}
+    asked = arguments.get("name") or ""
+    if name == "lookup_drug_label":
+        if result.get("found"):
+            label = result["label"]
+            if normalize(label.get("brand") or "") in primary_names:
+                return
+            chat.lookups[asked] = {"status": "found", "label": label}
+            turn["label"] = label
+        else:
+            chat.lookups[asked] = {
+                "status": result.get("status"), "reason": result.get("reason"),
+                "candidates": (result.get("candidates") or [])[:3],
+            }
+    elif name == "check_recalls":
+        if primary and normalize(asked) in primary_names:
+            chat.evidence = format_answer({"found": True, "label": primary}, result)
+            chat.recall_since = arguments.get("since_year")
+            turn["primary_recall"] = True
+        else:
+            chat.lookups.setdefault(asked, {})["recall_check"] = result
+            if turn.get("label") and normalize(turn["label"].get("brand") or "") == normalize(asked):
+                turn["recall_check"] = result
+    # Keep only the most recent few lookups in the model's context.
+    while len(chat.lookups) > 4:
+        chat.lookups.pop(next(iter(chat.lookups)))
+
+
 async def chat_turn(
     chat: Conversation, question: str, *, agent: VisionAgent | None,
-    photo: tuple[bytes, str] | None, replay: bool, replay_case: str | None,
+    photo: tuple[bytes, str] | None, replay: bool, replay_case: str | None, mcp: McpConnection,
 ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-    label = chat.evidence.get("label")
-    different_product = bool(label and mentions_different_product(question, label))
-    answer_prompt = question
-    if photo is None and chat.evidence.get("recall_check") and RECALL_SCOPE_FOLLOWUP.fullmatch(question):
-        answer_prompt = f"Check recalls {question}"
+    steps = Steps(provider_name(agent, replay))
+    conversational = bool(getattr(agent, "converses", False))
     if photo is not None:
         assert agent is not None
-        chat.start_package(replay_case)
-        async for name, data in analyze(agent, *photo, question, replay=replay):
+        chat.start_package(replay_case, keep_history=conversational)
+        async for name, data in analyze(agent, *photo, question, replay=replay, steps=steps, mcp=mcp):
             if name == "answer":
                 chat.evidence = data
                 continue
@@ -111,10 +221,37 @@ async def chat_turn(
             if name == "tool_result" and data["tool"] == "check_recalls":
                 chat.recall_since = data["inputs"].get("since_year")
             yield name, data
-        label = chat.evidence.get("label")
-        different_product = bool(label and mentions_different_product(question, label))
 
-    elif agent is not None and label and not different_product and wants_recall(answer_prompt):
+    if conversational:
+        holder: dict[str, Any] = {}
+        turn: dict[str, Any] = {}
+        async for event in converse(
+            agent, question, chat_context(chat), tuple(chat.history), mcp=mcp, steps=steps, holder=holder,
+            on_tool_result=lambda name, arguments, result: record_tool_result(chat, name, arguments, result, turn),
+        ):
+            yield event
+        if "answer" in holder:
+            message = holder["answer"]
+            chat.history.extend(({"role": "user", "content": question}, {"role": "assistant", "content": message}))
+            shown = (
+                {"status": "identified", "label": turn["label"], "recall_check": turn.get("recall_check")}
+                if turn.get("label") else chat.evidence
+            )
+            yield "answer", {
+                "status": "needs_photo", **shown, "message": message,
+                "answered_by": "model", "sources": holder["sources"], "tools_used": holder["tools_used"],
+                "data_mode": "replay" if replay else "live",
+            }
+            return
+        # The model could not answer (e.g. rate-limited); fall back to the label rules below.
+
+    label = chat.evidence.get("label")
+    different_product = bool(label and mentions_different_product(question, label))
+    answer_prompt = question
+    if photo is None and chat.evidence.get("recall_check") and RECALL_SCOPE_FOLLOWUP.fullmatch(question):
+        answer_prompt = f"Check recalls {question}"
+
+    if photo is None and agent is not None and label and not different_product and wants_recall(answer_prompt):
         since_match = RECALL_SINCE.search(question)
         existing = chat.evidence.get("recall_check")
         since = int(since_match[1]) if since_match else None
@@ -126,19 +263,37 @@ async def chat_turn(
             fields["since_year"] = since if since_match or refresh else chat.recall_since
             reading = Reading.model_validate(fields)
             request = recall_request(reading, label)
-            arguments = await request_arguments(agent, request)
-            call = {"id": 1, "tool": request.name, "inputs": arguments}
-            async with Client(mcp_parameters(replay), read_timeout_seconds=25) as client:
-                start = perf_counter()
-                yield "tool_start", call
-                result = await tool_result(client, request.name, arguments)
-                yield "tool_result", {**call, "result": result, "elapsed_ms": round((perf_counter() - start) * 1000)}
+            reason = "A follow-up asks about recalls for the label already verified in this chat."
+            holder: dict[str, Any] = {}
+            async for event in open_mcp(mcp, steps, holder):
+                yield event
+            async for event in model_tool_request(agent, request, steps, reason, holder):
+                yield event
+            if "error" in holder:
+                raise holder["error"]
+            async for event in mcp_tool_call(mcp, request.name, request.arguments, steps, holder):
+                yield event
+            result = holder["result"]
             chat.recall_since = reading.since_year
             chat.evidence = format_answer({"found": True, "label": label}, result)
 
+    compose = steps.start("agent", "compose_answer", "Compose answer from verified evidence", {
+        "question": answer_prompt, "evidence": evidence_summary(chat.evidence),
+    })
+    started = perf_counter()
+    yield "step_start", compose
+    recorder = SelectionRecorder(agent)
     message = await answer_question(
-        answer_prompt, chat.evidence, reading=chat.reading, history=tuple(chat.history), agent=agent,
+        answer_prompt, chat.evidence, reading=chat.reading, history=tuple(chat.history), agent=recorder,
     )
+    if recorder.calls:
+        output: dict[str, Any] = {
+            "method": "Model selected label excerpts; the server quotes them unchanged.",
+            "model_call": {"provider": steps.provider, **recorder.calls[-1]},
+        }
+    else:
+        output = {"method": "Answered from verified label fields by rule, without a model call."}
+    yield "step_result", Steps.finish(compose, started, "ok", output)
     if different_product and photo is None:
         chat.start_package(None)
     chat.history.extend(({"role": "user", "content": question}, {"role": "assistant", "content": message}))
@@ -146,5 +301,6 @@ async def chat_turn(
         "status": "needs_photo",
         **({} if different_product else chat.evidence),
         "message": message,
+        "answered_by": "rules",
         "data_mode": "replay" if replay else "live",
     }

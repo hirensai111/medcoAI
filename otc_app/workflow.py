@@ -1,19 +1,16 @@
 from __future__ import annotations
 
-import os
 import re
-import sys
 from collections.abc import AsyncIterator
-from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 from mcp import Client
-from mcp.client.stdio import StdioServerParameters
 
+from .mcp_connection import McpConnection, mcp_parameters  # noqa: F401  (mcp_parameters re-exported)
+from .trace import Steps, provider_name
 from .vision import AnalysisError, Reading, ToolRequest, VisionAgent
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RECALL_MENTION = re.compile(r"\brecall(?:s|ed)?\b", re.I)
 RECALL_OPT_OUT = re.compile(r"\b(?:do\s+not|don['’]t|skip|without)\b[^.!?]{0,45}\brecalls?\b", re.I)
 
@@ -50,17 +47,6 @@ def recall_request(reading: Reading, label: dict[str, Any]) -> ToolRequest:
     )
 
 
-def mcp_parameters(replay: bool) -> StdioServerParameters:
-    command = ["-m", "otc_mcp.server"]
-    if replay:
-        command.append("--replay")
-    api_key = None if replay else os.getenv("OPENFDA_API_KEY")
-    return StdioServerParameters(
-        command=sys.executable, args=command, cwd=str(PROJECT_ROOT),
-        env={"OPENFDA_API_KEY": api_key} if api_key else None,
-    )
-
-
 def wants_recall(question: str, inferred: bool = False) -> bool:
     return bool((inferred or RECALL_MENTION.search(question)) and not RECALL_OPT_OUT.search(question))
 
@@ -72,15 +58,16 @@ async def request_arguments(agent: VisionAgent, tool: ToolRequest) -> dict[str, 
     return arguments
 
 
-async def tool_result(client: Client, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+async def tool_result(client: Client, name: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """Call an MCP tool. Returns the result and whether the connection itself failed."""
     try:
         reply = await client.call_tool(name, arguments)
         result = reply.structured_content if not reply.is_error else None
     except Exception:
-        result = None
+        return {"status": "error", "message": "The MCP server stopped responding. It will restart on the next question."}, True
     if not result or "status" not in result:
-        return {"status": "error", "message": "The MCP tool did not return a usable response."}
-    return result
+        return {"status": "error", "message": "The MCP tool did not return a usable response."}, False
+    return result, False
 
 
 def format_answer(
@@ -118,14 +105,94 @@ def format_answer(
     return {"status": "identified", "message": message, "label": label, "recall_check": recall_result}
 
 
+Event = tuple[str, dict[str, Any]]
+
+
+def error_output(error: AnalysisError) -> dict[str, str]:
+    return {"code": error.code, "message": str(error)}
+
+
+async def open_mcp(connection: McpConnection, steps: Steps, holder: dict[str, Any]) -> AsyncIterator[Event]:
+    """Reuse the open MCP session, or start the server over stdio if none is open."""
+    label = "Use open MCP connection" if connection.is_open else "Connect to MCP server"
+    call = steps.start("mcp", "connect", label, {"transport": "stdio", "command": connection.command})
+    started = perf_counter()
+    yield "step_start", call
+    try:
+        client, details = await connection.acquire()
+    except Exception as error:
+        yield "step_result", Steps.finish(call, started, "error", {"message": "The MCP server could not be started."})
+        raise AnalysisError("mcp_unavailable", "The MCP tool server could not be reached.") from error
+    holder["client"] = client
+    yield "step_result", Steps.finish(call, started, "ok", details)
+
+
+async def model_tool_request(
+    agent: VisionAgent, tool: ToolRequest, steps: Steps, reason: str, holder: dict[str, Any],
+) -> AsyncIterator[Event]:
+    """Ask the model to request the tool, then check it kept the photo-derived arguments.
+
+    A rejection is stored in ``holder["error"]`` after its trace step is emitted, and the
+    caller raises it, so the step is always recorded before the turn ends.
+    """
+    call = steps.start("model", "request_tool", f"Model requests {tool.name}", {
+        "reason": reason, "tool": tool.name, "arguments": tool.arguments,
+    })
+    started = perf_counter()
+    yield "step_start", call
+    try:
+        arguments = await request_arguments(agent, tool)
+    except AnalysisError as error:
+        holder["error"] = error
+        yield "step_result", Steps.finish(call, started, "rejected", error_output(error))
+        return
+    yield "step_result", Steps.finish(call, started, "ok", {
+        "function_call": {"name": tool.name, "args": arguments},
+        "check": "Arguments match the photo transcription.",
+    })
+
+
+async def mcp_tool_call(
+    connection: McpConnection, name: str, arguments: dict[str, Any], steps: Steps, holder: dict[str, Any],
+) -> AsyncIterator[Event]:
+    call = {"id": steps.next_id(), "kind": "tool", "tool": name, "inputs": arguments}
+    started = perf_counter()
+    yield "tool_start", call
+    result, connection_failed = await tool_result(holder["client"], name, arguments)
+    if connection_failed:
+        await connection.reset()
+    holder["result"] = result
+    yield "tool_result", {**call, "result": result, "elapsed_ms": round((perf_counter() - started) * 1000)}
+
+
 async def analyze(
     agent: VisionAgent, image: bytes, mime_type: str, question: str, *, replay: bool,
-) -> AsyncIterator[tuple[str, dict[str, Any]]]:
-    reading = await agent.read_image(image, mime_type, question)
+    steps: Steps | None = None, mcp: McpConnection | None = None,
+) -> AsyncIterator[Event]:
+    """Run one photo question. Pass the app's shared ``mcp`` connection; without one,
+    a temporary server is started and stopped for this call."""
+    steps = steps or Steps(provider_name(agent, replay))
+    call = steps.start("model", "read_photo", "Read package photo", {
+        "image": {"mime_type": mime_type, "bytes": len(image)}, "question": question,
+    })
+    started = perf_counter()
+    yield "step_start", call
+    try:
+        reading = await agent.read_image(image, mime_type, question)
+    except AnalysisError as error:
+        yield "step_result", Steps.finish(call, started, "error", error_output(error))
+        raise
     reading = reading.model_copy(update={"recall_requested": wants_recall(question, reading.recall_requested)})
+    yield "step_result", Steps.finish(call, started, "ok", reading.model_dump(exclude_none=True))
     yield "reading", {"data_mode": "replay" if replay else "live", **reading.model_dump(exclude_none=True)}
     if reading.kind != "medicine" or not (reading.brand or reading.generic):
         is_other = reading.kind == "non_medicine"
+        skip = steps.start("agent", "skip_tools", "Skip tool calls", {"kind": reading.kind})
+        yield "step_start", skip
+        yield "step_result", Steps.finish(skip, perf_counter(), "skipped", {
+            "reason": "The image is not a medicine package." if is_other
+            else "No brand or generic name could be read, so there is nothing to look up.",
+        })
         yield "answer", {
             "status": "non_medicine" if is_other else "unreadable",
             "message": (
@@ -138,24 +205,36 @@ async def analyze(
     label_result: dict[str, Any] = {}
     recall_result: dict[str, Any] | None = None
     next_tool = label_request(reading, generic=not bool(reading.brand))
-    async with Client(mcp_parameters(replay), read_timeout_seconds=25) as client:
-        for step in range(1, 4):
-            arguments = await request_arguments(agent, next_tool)
-            call = {"id": step, "tool": next_tool.name, "inputs": arguments}
-            start = perf_counter()
-            yield "tool_start", call
-            result = await tool_result(client, next_tool.name, arguments)
-            yield "tool_result", {**call, "result": result, "elapsed_ms": round((perf_counter() - start) * 1000)}
+    reason = "Verify the photographed package against the FDA label records."
+    own_connection = mcp is None
+    connection = mcp or McpConnection(replay)
+    holder: dict[str, Any] = {}
+    try:
+        async for event in open_mcp(connection, steps, holder):
+            yield event
+        for _ in range(3):
+            async for event in model_tool_request(agent, next_tool, steps, reason, holder):
+                yield event
+            if "error" in holder:
+                raise holder["error"]
+            async for event in mcp_tool_call(connection, next_tool.name, next_tool.arguments, steps, holder):
+                yield event
+            result = holder["result"]
             if next_tool.name == "check_recalls":
                 recall_result = result
                 break
 
             label_result = result
-            if result["status"] == "empty" and arguments["search_by"] == "brand" and reading.generic:
+            if result["status"] == "empty" and next_tool.arguments["search_by"] == "brand" and reading.generic:
                 next_tool = label_request(reading, generic=True)
+                reason = "The brand search found no OTC label, so retry once with the printed generic name."
             elif result.get("found") and reading.recall_requested:
                 next_tool = recall_request(reading, result["label"])
+                reason = "The label is verified and the question asks about recalls."
             else:
                 break
+    finally:
+        if own_connection:
+            await connection.close()
 
     yield "answer", format_answer(label_result, recall_result)

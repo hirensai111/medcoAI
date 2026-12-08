@@ -4,6 +4,7 @@ import json
 import logging
 import os
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -12,6 +13,7 @@ from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .chat import ChatBusy, ChatStore, ChatStoreFull, chat_turn
+from .mcp_connection import McpConnection
 from .replay import READINGS, ReplayVisionAgent
 from .vision import DEFAULT_MODEL, AnalysisError, GeminiVisionAgent
 from .workflow import analyze
@@ -65,7 +67,16 @@ def streamed(stream: AsyncIterator[str]) -> StreamingResponse:
 def create_app(mode: Mode = "replay") -> FastAPI:
     if mode not in {"replay", "live"}:
         raise ValueError("OTC_MODE must be 'replay' or 'live'.")
-    app = FastAPI(title="MedCoAI")
+    mcp = McpConnection(replay=mode == "replay")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        # The MCP server starts on the first question and is reused after that.
+        yield
+        await mcp.close()
+
+    app = FastAPI(title="MedCoAI", lifespan=lifespan)
+    app.state.mcp = mcp
     chats = ChatStore()
 
     @app.get("/", include_in_schema=False)
@@ -119,7 +130,7 @@ def create_app(mode: Mode = "replay") -> FastAPI:
                         agent = ReplayVisionAgent(replay_case)
                     else:
                         agent = GeminiVisionAgent(http, key, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL)
-                    async for name, data in analyze(agent, photo, mime_type, question, replay=mode == "replay"):
+                    async for name, data in analyze(agent, photo, mime_type, question, replay=mode == "replay", mcp=mcp):
                         yield event(name, data)
             except AnalysisError as error:
                 yield event("error", {"code": error.code, "message": str(error)})
@@ -170,7 +181,8 @@ def create_app(mode: Mode = "replay") -> FastAPI:
                     else:
                         agent = GeminiVisionAgent(http, key, os.getenv("GEMINI_MODEL") or DEFAULT_MODEL) if key else None
                     async for name, data in chat_turn(
-                        conversation, question, agent=agent, photo=photo, replay=mode == "replay", replay_case=replay_case,
+                        conversation, question, agent=agent, photo=photo, replay=mode == "replay",
+                        replay_case=replay_case, mcp=mcp,
                     ):
                         yield event(name, data)
             except AnalysisError as error:

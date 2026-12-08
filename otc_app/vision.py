@@ -76,11 +76,15 @@ question and set since_year only when the question specifies a year. Return JSON
 
 
 class GeminiVisionAgent:
+    # Can hold a conversation (see assistant.converse); the replay agent cannot.
+    converses = True
+
     def __init__(self, http: httpx.AsyncClient, api_key: str, model: str = DEFAULT_MODEL):
         if not re.fullmatch(r"[A-Za-z0-9_.-]+", model):
             raise AnalysisError("invalid_model", "The configured Gemini model name is invalid.")
         self.http = http
         self.api_key = api_key
+        self.model = model
         self.url = f"{GEMINI_API}/{model}:generateContent"
 
     async def generate(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
