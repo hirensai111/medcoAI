@@ -23,7 +23,9 @@ Replay uses selected fields from published FDA records and scripted no-match res
 .\.venv\Scripts\python.exe -m uvicorn otc_app.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open [MedCoAI](http://127.0.0.1:8000/) and select an example to watch the analysis and MCP trace. In replay mode, each example uses a bundled synthetic image and a recorded transcription. In live mode, use Add photo or paste a package image. The [API console](http://127.0.0.1:8000/docs) is also available.
+Open [MedCoAI](http://127.0.0.1:8000/) and ask a question with a medicine photo. Follow-up questions in the same chat reuse the verified label, so you can ask about ingredients, uses, warnings, or recalls without reattaching the photo. Expand the evidence under a reply for the label and sources. In replay mode, each example uses a bundled synthetic image and a recorded transcription. The [API console](http://127.0.0.1:8000/docs) is also available.
+
+The chat posts `question` and, when present, `image` to `POST /chat`. Carry the `conversation_id` from the streamed `session` event into follow-up requests. The server keeps recent conversation context and verified evidence in memory. A new photo replaces the active medicine for future turns.
 
 `GET /health` reports the active mode and available replay cases. Send a photo and question as multipart form fields to `POST /analyze`. The response streams `reading`, `tool_start`, `tool_result`, and `answer` events. In replay mode, the selected case supplies a recorded transcription and seeded tool responses.
 

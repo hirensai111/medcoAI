@@ -42,10 +42,10 @@
     <div class="shell">
         <aside class="sidebar" aria-label="Workspace navigation and demos">
             <button id="new-analysis" class="new-button" type="button">
-                <svg class="icon"><use href="#i-plus"></use></svg> New analysis
+                <svg class="icon"><use href="#i-plus"></use></svg> New chat
             </button>
             <nav class="navigation" aria-label="Workspace">
-                <a href="#workspace" aria-current="page" class="nav-link nav-current"><svg class="icon"><use href="#i-workspace"></use></svg> Workspace</a>
+                <a href="#workspace" aria-current="page" class="nav-link nav-current"><svg class="icon"><use href="#i-workspace"></use></svg> Chat</a>
                 <a href="#trace-panel" id="trace-link" class="nav-link"><svg class="icon"><use href="#i-trace"></use></svg> Tool trace</a>
             </nav>
             <section id="demo-section" class="demos" hidden>
@@ -91,16 +91,21 @@
                         <div class="companion-shadow"></div>
                     </div>
                     <h1>Meet your medicine<br><em>companion.</em></h1>
-                    <p>Share a package photo to check the label and look up recalls.</p>
+                    <p>Ask a question or add a medicine photo to check the label, ingredients, and recalls.</p>
                 </section>
 
-                <section id="analysis" class="analysis" hidden aria-label="Analysis results">
+                <section id="analysis" class="analysis" hidden aria-label="Medicine chat">
                     <div class="analysis-header">
                         <span class="mini-avatar" aria-hidden="true"><i></i><i></i></span>
-                        <div><h1>Medicine analysis</h1><p id="run-status" role="status">Waiting for a photo</p></div>
+                        <div><h1>MedCoAI</h1><p id="run-status" role="status">Ready</p></div>
+                        <div class="compact-chat-actions">
+                            <a href="#trace-panel" class="icon-button" title="Tool trace" aria-label="View tool trace"><svg class="icon"><use href="#i-trace"></use></svg></a>
+                            <a href="/" class="icon-button" title="New chat" aria-label="Start a new chat"><svg class="icon"><use href="#i-plus"></use></svg></a>
+                        </div>
                     </div>
-                    <div id="reading"></div>
-                    <div id="answer" aria-live="polite"></div>
+                    <div id="chat-scroll" class="chat-scroll">
+                        <div id="transcript" class="transcript" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions text"></div>
+                    </div>
                 </section>
 
                 <form id="composer" class="composer" aria-label="Ask about a medicine" novalidate>
@@ -110,7 +115,7 @@
                         <button type="button" class="icon-button remove-file" id="remove-file" aria-label="Remove photo"><svg class="icon"><use href="#i-close"></use></svg></button>
                     </div>
                     <label class="sr-only" for="question">Question about the medicine</label>
-                    <textarea id="question" name="question" rows="3" maxlength="1000" placeholder="What would you like to know about your medicine?" enterkeyhint="send"></textarea>
+                    <textarea id="question" name="question" rows="2" maxlength="1000" placeholder="Ask about a medicine…" enterkeyhint="send"></textarea>
                     <div id="replay-control" class="replay-control" hidden>
                         <label for="replay-picker">Replay case</label>
                         <select id="replay-picker"><option value="">Select a demo case</option></select>
@@ -120,11 +125,11 @@
                         <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" tabindex="-1" aria-label="Upload photo">
                         <button id="file-button" class="attachment-button" type="button"><svg class="icon"><use href="#i-photo"></use></svg><span>Add photo</span></button>
                         <div class="prompts" aria-label="Example questions">
-                            <button type="button" data-prompt="What is this medicine?">Identify medicine</button>
-                            <button type="button" data-prompt="What is this medicine, and has this package been recalled?">Check recalls</button>
+                            <button type="button" data-prompt="What is in this medicine?">Ingredients</button>
+                            <button type="button" data-prompt="Has this medicine been recalled?">Check recalls</button>
                         </div>
-                        <button id="stop-button" type="button" class="icon-button stop-button" aria-label="Stop analysis" title="Stop analysis" hidden><svg class="icon"><use href="#i-stop"></use></svg></button>
-                        <button id="send-button" type="submit" class="send-button" aria-label="Analyze photo" title="Analyze photo"><svg class="icon"><use href="#i-arrow"></use></svg></button>
+                        <button id="stop-button" type="button" class="icon-button stop-button" aria-label="Stop response" title="Stop response" hidden><svg class="icon"><use href="#i-stop"></use></svg></button>
+                        <button id="send-button" type="submit" class="send-button" aria-label="Send message" title="Send message"><svg class="icon"><use href="#i-arrow"></use></svg></button>
                     </div>
                 </form>
                 <p id="mode-note" class="mode-note">Connecting to MedCoAI…</p>

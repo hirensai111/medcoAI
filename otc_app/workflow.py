@@ -50,6 +50,39 @@ def recall_request(reading: Reading, label: dict[str, Any]) -> ToolRequest:
     )
 
 
+def mcp_parameters(replay: bool) -> StdioServerParameters:
+    command = ["-m", "otc_mcp.server"]
+    if replay:
+        command.append("--replay")
+    api_key = None if replay else os.getenv("OPENFDA_API_KEY")
+    return StdioServerParameters(
+        command=sys.executable, args=command, cwd=str(PROJECT_ROOT),
+        env={"OPENFDA_API_KEY": api_key} if api_key else None,
+    )
+
+
+def wants_recall(question: str, inferred: bool = False) -> bool:
+    return bool((inferred or RECALL_MENTION.search(question)) and not RECALL_OPT_OUT.search(question))
+
+
+async def request_arguments(agent: VisionAgent, tool: ToolRequest) -> dict[str, Any]:
+    arguments = await agent.request_tool(tool)
+    if arguments != tool.arguments:
+        raise AnalysisError("unverified_tool_call", "The tool request changed the photo-derived arguments.")
+    return arguments
+
+
+async def tool_result(client: Client, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    try:
+        reply = await client.call_tool(name, arguments)
+        result = reply.structured_content if not reply.is_error else None
+    except Exception:
+        result = None
+    if not result or "status" not in result:
+        return {"status": "error", "message": "The MCP tool did not return a usable response."}
+    return result
+
+
 def format_answer(
     label_result: dict[str, Any], recall_result: dict[str, Any] | None
 ) -> dict[str, Any]:
@@ -89,10 +122,7 @@ async def analyze(
     agent: VisionAgent, image: bytes, mime_type: str, question: str, *, replay: bool,
 ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
     reading = await agent.read_image(image, mime_type, question)
-    recall_requested = bool(reading.recall_requested or RECALL_MENTION.search(question))
-    if RECALL_OPT_OUT.search(question):
-        recall_requested = False
-    reading = reading.model_copy(update={"recall_requested": recall_requested})
+    reading = reading.model_copy(update={"recall_requested": wants_recall(question, reading.recall_requested)})
     yield "reading", {"data_mode": "replay" if replay else "live", **reading.model_dump(exclude_none=True)}
     if reading.kind != "medicine" or not (reading.brand or reading.generic):
         is_other = reading.kind == "non_medicine"
@@ -105,32 +135,16 @@ async def analyze(
         }
         return
 
-    command = ["-m", "otc_mcp.server"]
-    if replay:
-        command.append("--replay")
-    api_key = None if replay else os.getenv("OPENFDA_API_KEY")
-    params = StdioServerParameters(
-        command=sys.executable, args=command, cwd=str(PROJECT_ROOT),
-        env={"OPENFDA_API_KEY": api_key} if api_key else None,
-    )
     label_result: dict[str, Any] = {}
     recall_result: dict[str, Any] | None = None
     next_tool = label_request(reading, generic=not bool(reading.brand))
-    async with Client(params, read_timeout_seconds=25) as client:
+    async with Client(mcp_parameters(replay), read_timeout_seconds=25) as client:
         for step in range(1, 4):
-            arguments = await agent.request_tool(next_tool)
-            if arguments != next_tool.arguments:
-                raise AnalysisError("unverified_tool_call", "The tool request changed the photo-derived arguments.")
+            arguments = await request_arguments(agent, next_tool)
             call = {"id": step, "tool": next_tool.name, "inputs": arguments}
             start = perf_counter()
             yield "tool_start", call
-            try:
-                reply = await client.call_tool(next_tool.name, arguments)
-                result = reply.structured_content if not reply.is_error else None
-            except Exception:
-                result = None
-            if not result or "status" not in result:
-                result = {"status": "error", "message": "The MCP tool did not return a usable response."}
+            result = await tool_result(client, next_tool.name, arguments)
             yield "tool_result", {**call, "result": result, "elapsed_ms": round((perf_counter() - start) * 1000)}
             if next_tool.name == "check_recalls":
                 recall_result = result

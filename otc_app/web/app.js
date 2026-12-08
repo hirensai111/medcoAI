@@ -4,8 +4,8 @@ const ui = {
   workspace: at("workspace"),
   hero: at("hero"),
   analysis: at("analysis"),
-  reading: at("reading"),
-  answer: at("answer"),
+  transcript: at("transcript"),
+  chatScroll: at("chat-scroll"),
   runStatus: at("run-status"),
   traceList: at("trace-list"),
   traceEmpty: at("trace-empty"),
@@ -73,11 +73,12 @@ const SOURCE_HOSTS = new Set(["dailymed.nlm.nih.gov", "api.fda.gov", "www.fda.go
 
 const state = {
   health: null,
+  conversationId: null,
   file: null,
   previewUrl: null,
   activeRun: null,
-  reading: null,
   trace: new Map(),
+  chatImages: new Set(),
 };
 
 function element(tag, className, content) {
@@ -128,28 +129,30 @@ function sourceLink(parent, href, text) {
   }
 }
 
-const ingredientText = (items = []) => items.map(({name, strength}) =>
-  [name, strength].filter(Boolean).join(" ")).filter(Boolean).join(", ");
+const ingredientText = (items) => (items || []).map(({name, strength}) =>
+  [name, displayStrength(strength)].filter(Boolean).join(" ")).filter(Boolean).join(", ");
 
-function renderReading(reading) {
-  state.reading = reading;
+function displayStrength(strength) {
+  return typeof strength === "string" ? strength.replace(/\s*\/\s*1$/, "") : strength;
+}
+
+function renderReading(parent, reading) {
   const values = details([
     ["Brand", reading.brand], ["Generic name", reading.generic],
     ["Strength", reading.strength], ["Manufacturer / labeler", reading.manufacturer],
     ["Package NDC", reading.package_ndc], ["Package size", reading.package_size],
     ["Lot", reading.lot], ["Printed ingredients", ingredientText(reading.ingredients)],
   ]);
-  ui.reading.replaceChildren(element("h2", null, reading.data_mode === "replay" ? "Replay transcription" : "Photo transcription"));
-  if (values.childElementCount) ui.reading.append(values);
+  const card = element("section", "result-card");
+  card.append(element("h3", null, reading.data_mode === "replay" ? "Replay transcription" : "Photo transcription"));
+  if (values.childElementCount) card.append(values);
   else {
     const message = reading.kind === "non_medicine"
       ? "The input was classified as a non-medicine image."
       : "No usable package details were transcribed.";
-    ui.reading.append(element("p", "result-note", message));
+    card.append(element("p", "result-note", message));
   }
-  if (reading.data_mode === "replay") {
-    ui.reading.append(element("p", "result-note", "Saved transcription for the selected demo case."));
-  }
+  parent.append(card);
 }
 
 function productDetails(product, strength) {
@@ -160,21 +163,21 @@ function productDetails(product, strength) {
   ]);
 }
 
-function renderCandidates(parent, candidates, status) {
+function renderCandidates(parent, candidates, status, reading) {
   if (!candidates?.length) return;
-  if (status === "mismatch" && state.reading) {
+  if (status === "mismatch" && reading) {
     const comparison = element("div", "compare-grid");
     const photographed = element("section", "result-card");
     photographed.append(
-      element("h4", null, state.reading.data_mode === "replay" ? "Demo transcription" : "Uploaded package"),
-      productDetails(state.reading, state.reading.strength),
+      element("h4", null, reading.data_mode === "replay" ? "Demo transcription" : "Uploaded package"),
+      productDetails(reading, reading.strength),
     );
     const candidate = element("section", "result-card");
     candidate.append(element("h4", null, "Candidate label"), productDetails(candidates[0]));
     comparison.append(photographed, candidate);
     parent.append(comparison);
   }
-  const remaining = status === "mismatch" && state.reading ? candidates.slice(1) : candidates;
+  const remaining = status === "mismatch" && reading ? candidates.slice(1) : candidates;
   if (!remaining.length) return;
   const disclosure = element("details", "result-disclosure");
   disclosure.append(element("summary", null, "Other candidate labels"));
@@ -213,33 +216,53 @@ function renderRecall(parent, result) {
   parent.append(card);
 }
 
-function renderAnswer(answer) {
-  let [title, tone] = ANSWER_STATES[answer.status] || ["Analysis complete", "neutral"];
-  if (answer.recall_check?.recalls?.some((record) => record.package_match && record.lot_match === "match")) {
-    [title, tone] = ["Recalled lot matched", "warning"];
-  }
-  const card = element("section", "result-card");
-  card.append(pill(title, tone), element("p", "result-message", answer.message));
-  if (state.reading?.data_mode === "replay") {
-    card.append(element("p", "result-note", "Replay demonstration using saved records and scripted responses."));
-  }
+function renderAnswer(run, answer) {
+  const atBottom = nearBottom();
+  run.reply.turn.dataset.status = answer.status === "error" ? "error" : "complete";
+  run.reply.message.textContent = answer.message || "I couldn’t find a label-backed answer to that question.";
+
+  const sources = element("div", "chat-sources");
+  sourceLink(sources, answer.label?.source_url, "Official drug label");
+  const matched = (answer.recall_check?.recalls || []).filter((record) => record.package_match && record.lot_match === "match");
+  for (const record of matched) sourceLink(sources, record.source_url, record.recall_number || "FDA recall record");
+  if (sources.childElementCount) run.reply.content.append(sources);
+
+  const evidence = element("details", "chat-evidence");
+  evidence.append(element("summary", null, "View label and lookup details"));
+  const body = element("div", "chat-evidence-body");
+  if (run.reading) renderReading(body, run.reading);
+  const status = matched.length ? ["Recalled lot matched", "warning"] : ANSWER_STATES[answer.status];
   if (answer.label) {
     const label = answer.label;
+    const card = element("section", "result-card");
+    if (status) card.append(pill(...status));
     card.append(productDetails(label));
     sectionText(card, "Purpose", label.purpose);
+    sectionText(card, "Uses", label.uses);
     if (label.warnings?.length) {
       const warnings = element("details", "result-disclosure");
       warnings.append(element("summary", null, "Label warnings"));
       sectionText(warnings, "Warnings from the label", label.warnings);
       card.append(warnings);
     }
-    sourceLink(card, label.source_url, "View official drug label");
+    body.append(card);
   }
-  renderCandidates(card, answer.candidates, answer.status);
-  renderRecall(card, answer.recall_check);
-  ui.answer.replaceChildren(card);
+  renderCandidates(body, answer.candidates, answer.status, run.reading);
+  renderRecall(body, answer.recall_check);
+  if (body.childElementCount) {
+    if (run.reading?.data_mode === "replay" || state.health?.mode === "replay") {
+      body.append(element("p", "result-note", "Replay uses saved records and scripted responses."));
+    }
+    evidence.append(body);
+    run.reply.content.append(evidence);
+  }
   ui.workspace.dataset.state = answer.status === "error" ? "error" : "complete";
-  setRunStatus(title, tone);
+  setRunStatus(answer.status === "error" ? "Lookup error" : "Ready for a follow-up", answer.status === "error" ? "error" : "neutral");
+  if (!state.trace.size) {
+    const hint = answer.label ? "This reply reused the verified label in this chat." : "There were no tool calls for this reply.";
+    setEmptyTrace("No tools called", hint);
+  }
+  if (atBottom) scrollChatToBottom();
 }
 
 function traceBlock(title, value) {
@@ -298,11 +321,61 @@ function formError(message = "") {
   ui.formError.hidden = !message;
 }
 
+function setEmptyTrace(title, hint) {
+  ui.traceEmpty.querySelector("h3").textContent = title;
+  ui.traceEmpty.querySelector("p").textContent = hint;
+}
+
+function nearBottom() {
+  const {scrollHeight, scrollTop, clientHeight} = ui.chatScroll;
+  return scrollHeight - scrollTop - clientHeight < 64;
+}
+
+function scrollChatToBottom() {
+  ui.chatScroll.scrollTop = ui.chatScroll.scrollHeight;
+}
+
+function appendReply(question) {
+  const userTurn = element("article", "chat-turn");
+  userTurn.dataset.role = "user";
+  userTurn.setAttribute("aria-label", "You");
+  const userContent = element("div", "chat-user-content");
+  userContent.append(element("p", "chat-question", question));
+  userTurn.append(userContent);
+
+  const assistantTurn = element("article", "chat-turn");
+  assistantTurn.dataset.role = "assistant";
+  assistantTurn.dataset.status = "working";
+  assistantTurn.setAttribute("aria-label", "MedCoAI");
+  const avatar = element("span", "chat-avatar");
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.append(element("i"), element("i"));
+  const content = element("div", "chat-reply");
+  const message = element("p", "chat-text", "Thinking…");
+  content.append(element("p", "chat-speaker", "MedCoAI"), message);
+  assistantTurn.append(avatar, content);
+  ui.transcript.append(userTurn, assistantTurn);
+  scrollChatToBottom();
+  return {turn: assistantTurn, userContent, content, message};
+}
+
+function showSentPhoto(reply, file) {
+  const preview = element("img", "chat-image");
+  preview.alt = "";
+  preview.loading = "lazy";
+  preview.src = URL.createObjectURL(file);
+  state.chatImages.add(preview.src);
+  const attachment = element("div", "chat-sent-photo");
+  attachment.append(preview, element("span", "chat-file-name", file.name));
+  reply.userContent.prepend(attachment);
+  scrollChatToBottom();
+}
+
 function updateControls() {
   const busy = Boolean(state.activeRun);
   const available = state.health?.mode === "replay" || state.health?.vision_configured;
-  ui.send.disabled = !available || busy || !state.file || !ui.question.value.trim()
-    || (state.health?.mode === "replay" && !ui.replayPicker.value);
+  ui.send.disabled = !available || busy || !ui.question.value.trim()
+    || (state.health?.mode === "replay" && state.file && !ui.replayPicker.value);
   ui.send.hidden = busy;
   ui.stop.hidden = !busy;
   ui.fileButton.disabled = busy;
@@ -310,7 +383,7 @@ function updateControls() {
   ui.removeFile.disabled = busy;
   ui.replayControl.hidden = state.health?.mode !== "replay" || !state.file;
   ui.replayPicker.disabled = busy;
-  ui.question.readOnly = busy;
+  ui.question.placeholder = state.conversationId ? "Ask a follow-up…" : "Ask about a medicine…";
   ui.composer.setAttribute("aria-busy", String(busy));
   for (const button of ui.demos) button.disabled = busy || !state.health;
   for (const button of ui.prompts) button.disabled = busy;
@@ -340,24 +413,25 @@ function receiveFile(file) {
   if (!file || state.activeRun) return;
   try {
     attachFile(file);
-    resetAnalysisView();
   } catch (error) {
     formError(error.message);
   }
 }
 
-function clearResults() {
-  state.reading = null;
+function clearTrace() {
   state.trace.clear();
-  ui.reading.replaceChildren();
-  ui.answer.replaceChildren();
   ui.traceList.replaceChildren();
   ui.traceCount.textContent = "0";
   ui.traceEmpty.hidden = false;
+  setEmptyTrace("Waiting for analysis", "Tool calls for the latest reply appear here.");
 }
 
 function resetAnalysisView() {
-  clearResults();
+  clearTrace();
+  state.conversationId = null;
+  for (const url of state.chatImages) URL.revokeObjectURL(url);
+  state.chatImages.clear();
+  ui.transcript.replaceChildren();
   ui.hero.hidden = false;
   ui.analysis.hidden = true;
   ui.workspace.dataset.state = "idle";
@@ -408,67 +482,82 @@ async function readEvents(response, receive) {
   }
 }
 
-function receiveEvent(type, payload) {
-  if (type === "reading") {
-    renderReading(payload);
-    setRunStatus("Transcription ready");
+function receiveEvent(run, type, payload) {
+  if (type === "session") {
+    if (typeof payload.conversation_id === "string") state.conversationId = payload.conversation_id;
+  } else if (type === "reading") {
+    run.reading = payload;
+    setRunStatus("Package read");
   } else if (type === "tool_start" || type === "tool_result") {
     const finished = type === "tool_result";
     renderTrace(payload, finished);
     if (!finished) setRunStatus(TOOL_LABELS[payload.tool] || payload.tool);
   } else if (type === "answer") {
-    renderAnswer(payload);
+    renderAnswer(run, payload);
   }
 }
 
-async function runAnalysis(demoCase = "") {
+async function sendMessage(demoCase = "") {
   if (state.activeRun || !state.health) return;
   const replay = state.health.mode === "replay";
   const selectedCase = demoCase || ui.replayPicker.value;
   const question = demoCase ? DEFAULT_QUESTION : ui.question.value.trim();
-  if (!question || (!demoCase && !state.file) || (replay && !selectedCase)) return;
+  if (!question || (replay && (demoCase || state.file) && !selectedCase)) return;
   if (!replay && !state.health.vision_configured) return;
 
-  const run = new AbortController();
-  state.activeRun = run;
-  formError();
-  clearResults();
-  ui.question.value = question;
+  const controller = new AbortController();
+  const {signal} = controller;
   ui.workspace.dataset.state = "working";
   ui.hero.hidden = true;
   ui.analysis.hidden = false;
-  setRunStatus(demoCase ? "Loading demo" : "Reading package");
+  const run = {controller, reading: null, reply: appendReply(question)};
+  state.activeRun = run;
+  formError();
+  clearTrace();
+  ui.question.value = "";
+  setRunStatus(demoCase ? "Loading example" : state.file ? "Reading the package" : "Thinking");
   updateControls();
 
   try {
+    let file = state.file;
     if (demoCase) {
-      const image = await fetch("/demo-images/" + encodeURIComponent(demoCase), {signal: run.signal});
+      file = null;
+      const image = await fetch("/demo-images/" + encodeURIComponent(demoCase), {signal});
       if (!image.ok) throw new Error("The selected demo image is unavailable. Please try again.");
       const blob = await image.blob();
-      if (run.signal.aborted) return;
+      if (signal.aborted) return;
       const extension = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/webp" ? "webp" : "png";
-      attachFile(new File([blob], demoCase + "." + extension, {type: blob.type}), demoCase);
+      file = new File([blob], demoCase + "." + extension, {type: blob.type});
       setRunStatus("Loading saved transcription");
     }
     const form = new FormData();
-    form.set("image", state.file);
     form.set("question", question);
-    if (replay) form.set("replay_case", selectedCase);
-    const response = await fetch("/analyze", {method: "POST", body: form, signal: run.signal});
+    if (state.conversationId) form.set("conversation_id", state.conversationId);
+    if (file) {
+      showSentPhoto(run.reply, file);
+      form.set("image", file);
+      if (replay) form.set("replay_case", selectedCase);
+    }
+    const response = await fetch("/chat", {method: "POST", body: form, signal});
     await readEvents(response, (type, payload) => {
-      if (state.activeRun === run && !run.signal.aborted) receiveEvent(type, payload);
+      if (state.activeRun === run && !signal.aborted) receiveEvent(run, type, payload);
     });
+    if (state.activeRun === run && !signal.aborted) attachFile(null);
   } catch (error) {
     if (state.activeRun !== run) return;
-    if (run.signal.aborted) {
+    if (!ui.question.value.trim()) ui.question.value = question;
+    if (signal.aborted) {
       markPendingTrace("Stopped", "neutral");
-      ui.workspace.dataset.state = "idle";
-      setRunStatus("Analysis stopped");
+      ui.workspace.dataset.state = "complete";
+      run.reply.turn.dataset.status = "stopped";
+      run.reply.message.textContent = "Response stopped. You can send the question again when you're ready.";
+      setRunStatus("Response stopped");
     } else {
       markPendingTrace("Interrupted", "error");
       ui.workspace.dataset.state = "error";
-      setRunStatus("Analysis interrupted", "error");
-      formError(error.message || "The request could not be completed.");
+      run.reply.turn.dataset.status = "error";
+      run.reply.message.textContent = error.message || "I couldn’t finish that reply. Please try again.";
+      setRunStatus("Response interrupted", "error");
     }
   } finally {
     if (state.activeRun === run) {
@@ -489,9 +578,9 @@ async function connect() {
     ui.modeLabel.textContent = replay ? "Replay mode" : available ? "Live vision" : "Live vision unavailable";
     ui.modeDot.dataset.mode = available ? state.health.mode : "unavailable";
     ui.modeNote.textContent = replay
-      ? "Demos use saved transcriptions. Choose a replay case to run an uploaded photo."
+      ? "Replay uses saved records. Choose a replay case when attaching a photo."
       : available
-        ? "Uploaded photos and questions are processed by Gemini."
+        ? "Gemini processes medicine photos and questions."
         : "Live vision needs a Gemini key on the server.";
     ui.demoSection.hidden = !replay;
     const cases = new Set(state.health.replay_cases);
@@ -509,34 +598,35 @@ async function connect() {
 
 ui.fileButton.addEventListener("click", () => ui.fileInput.click());
 ui.fileInput.addEventListener("change", () => receiveFile(ui.fileInput.files[0]));
-ui.removeFile.addEventListener("click", () => {
-  attachFile(null);
-  resetAnalysisView();
-});
+ui.removeFile.addEventListener("click", () => attachFile(null));
 ui.question.addEventListener("input", updateControls);
-ui.replayPicker.addEventListener("change", () => {
-  resetAnalysisView();
-  updateControls();
-});
+ui.replayPicker.addEventListener("change", updateControls);
 ui.composer.addEventListener("submit", (event) => {
   event.preventDefault();
-  void runAnalysis();
+  void sendMessage();
 });
-ui.stop.addEventListener("click", () => state.activeRun?.abort());
-ui.newAnalysis.addEventListener("click", () => {
-  state.activeRun?.abort();
+ui.stop.addEventListener("click", () => state.activeRun?.controller.abort());
+function startNewChat(event) {
+  event.preventDefault();
+  state.activeRun?.controller.abort();
   state.activeRun = null;
   resetAnalysisView();
   attachFile(null);
   ui.question.value = "";
   updateControls();
   ui.question.focus();
-});
-ui.traceLink.addEventListener("click", (event) => {
+}
+
+function focusTrace(event) {
   event.preventDefault();
   ui.tracePanel.scrollIntoView({block: "start"});
   ui.tracePanel.focus({preventScroll: true});
-});
+}
+
+ui.newAnalysis.addEventListener("click", startNewChat);
+ui.traceLink.addEventListener("click", focusTrace);
+document.querySelector('.compact-chat-actions a[href="/"]')?.addEventListener("click", startNewChat);
+document.querySelector('.compact-chat-actions a[href="#trace-panel"]')?.addEventListener("click", focusTrace);
 ui.question.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !ui.send.disabled) {
     event.preventDefault();
@@ -544,7 +634,7 @@ ui.question.addEventListener("keydown", (event) => {
   }
 });
 for (const button of ui.demos) {
-  button.addEventListener("click", () => void runAnalysis(button.dataset.demo));
+  button.addEventListener("click", () => void sendMessage(button.dataset.demo));
 }
 for (const button of ui.prompts) {
   button.addEventListener("click", () => {

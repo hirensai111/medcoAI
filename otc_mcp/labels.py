@@ -16,6 +16,7 @@ def product_summary(record: dict[str, Any]) -> dict[str, Any]:
         "manufacturer": record.get("labeler_name"),
         "product_type": record.get("product_type"),
         "product_ndc": record.get("product_ndc"),
+        "dosage_form": record.get("dosage_form"),
         "active_ingredients": [
             {"name": item.get("name"), "strength": item.get("strength")}
             for item in (record.get("active_ingredients") or [])
@@ -158,7 +159,9 @@ async def lookup_label(
             **product_summary(product),
             "package_ndc": package_ndc if package else None,
             "purpose": sections(label, "purpose") or sections(label, "indications_and_usage"),
-            "warnings": sections(label, "warnings", "do_not_use", "ask_doctor", "ask_doctor_or_pharmacist", "when_using", "stop_use", "pregnancy_or_breast_feeding", "keep_out_of_reach_of_children"),
+            "uses": sections(label, "indications_and_usage"),
+            "inactive_ingredients": sections(label, "inactive_ingredient"),
+            "warnings": sections(label, "warnings", "do_not_use", "ask_doctor", "ask_doctor_or_pharmacist", "when_using", "stop_use", "pregnancy_or_breast_feeding", "keep_out_of_reach_of_children", "adverse_reactions"),
             "source_url": f"https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={quote(set_id, safe='')}" if set_id else None,
         },
     )

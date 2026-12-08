@@ -1,6 +1,7 @@
 {
   "source": "Selected fields from openFDA. Replay can intentionally substitute a no-match response for an evaluation case.",
   "systane_ndc": {
+    "dosage_form": "SOLUTION/ DROPS",
     "product_ndc": "0065-1432",
     "brand_name": "Systane ULTRA",
     "brand_name_base": "Systane",
@@ -97,6 +98,9 @@
     "indications_and_usage": [
       "Uses For the temporary relief of burning and irritation due to dryness of the eye for temporary relief of discomfort due to minor irritation of the eye or to exposure to wind or sun"
     ],
+    "inactive_ingredient": [
+      "Inactive Ingredients Aminomethylpropanol, boric acid, hydroxypropyl guar, potassium chloride, purified water, sodium chloride, sorbitol. May contain hydrochloric acid and/or sodium hydroxide to adjust pH."
+    ],
     "warnings": [
       "Warnings For external use only. Do not use if this product changes color or becomes cloudy if you are sensitive to any ingredient in this product When using this product do not touch tip of container to any surface to avoid contamination do not reuse once opened, discard Stop use and ask a doctor if you experience any of the following: eye pain changes in vision Continued redness or irritation of the eye Condition worsens or persists for more than 72 hours Keep out of reach of children. If swallowed, get medical help or contact a Poison Control Center right away."
     ],
@@ -130,6 +134,7 @@
     "openfda": {}
   },
   "allegra_ndc": {
+    "dosage_form": "TABLET, FILM COATED",
     "product_ndc": "41167-4120",
     "brand_name": "Allegra Allergy",
     "brand_name_base": "Allegra Allergy",
@@ -254,6 +259,9 @@
     ],
     "indications_and_usage": [
       "Uses temporarily relieves these symptoms due to hay fever or other upper respiratory allergies: runny nose sneezing itchy, watery eyes itching of the nose or throat"
+    ],
+    "inactive_ingredient": [
+      "Inactive ingredients colloidal silicon dioxide, croscarmellose sodium, hypromellose, iron oxide blends, magnesium stearate, microcrystalline cellulose, polyethylene glycol, povidone, pregelatinized starch, titanium dioxide"
     ],
     "warnings": [
       "Warnings Do not use if you have ever had an allergic reaction to this product or any of its ingredients. Ask a doctor before use if you have kidney disease. Your doctor should determine if you need a different dose. When using this product do not take more than directed do not take at the same time as aluminum or magnesium antacids do not take with fruit juices (see Directions) Stop use and ask a doctor if an allergic reaction to this product occurs. Seek medical help right away. If pregnant or breast-feeding, ask a health professional before use. Keep out of reach of children. In case of overdose, get medical help or contact a Poison Control Center right away."
