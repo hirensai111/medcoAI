@@ -20,7 +20,7 @@ def make_replay_transport() -> httpx.MockTransport:
             elif '"dolo 650"' in search or '"dolo"' in search:
                 key = "dolo_ndc"
             elif any(f'"{value}"' in search for value in (
-                "allegra allergy", "saridon", "propyphenazone"
+                "allegra allergy", "saridon", "propyphenazone", "propyphenazone, paracetamol and caffeine"
             )):
                 key = None
             else:

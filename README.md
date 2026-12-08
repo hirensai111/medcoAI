@@ -17,6 +17,20 @@ Omit `--replay` for live openFDA requests. Set `OPENFDA_API_KEY` in the process 
 
 Replay uses selected fields from published FDA records and scripted no-match responses. Each response includes `data_mode` so the client can show when replay is active. An unsupported replay query produces a `replay_miss` error.
 
+## Run the photo analysis API
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn otc_app.api:app --host 127.0.0.1 --port 8000
+```
+
+`GET /health` reports the active mode and available replay cases. Send a photo and question as multipart form fields to `POST /analyze`. The response streams `reading`, `tool_start`, `tool_result`, and `answer` events. In replay mode, the selected case supplies a recorded transcription and seeded tool responses.
+
+```powershell
+curl.exe -N -F "image=@C:\path\to\package.jpg" -F "question=What is this and has it been recalled?" -F "replay_case=allegra-package" http://127.0.0.1:8000/analyze
+```
+
+For live vision, set `OTC_MODE=live` and `GEMINI_API_KEY` in the server environment before starting Uvicorn, and omit `replay_case` from the request. Set `GEMINI_MODEL` to override the default `gemini-3.1-flash-lite`. Live mode sends the uploaded photo and question to Gemini. Replay processes uploads locally and uses its predetermined transcription.
+
 ## Verify
 
 ```powershell
