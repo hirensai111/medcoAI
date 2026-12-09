@@ -39,6 +39,18 @@ curl.exe -N -F "image=@C:\path\to\package.jpg" -F "question=What is this and has
 
 For live vision, set `OTC_MODE=live` and `GEMINI_API_KEY` in the server environment before starting Uvicorn, and omit `replay_case` from the request. Set `GEMINI_MODEL` to override the default `gemini-3.1-flash-lite`. Live mode sends the uploaded photo and question to Gemini. Replay processes uploads locally and uses its predetermined transcription.
 
+## Prescriptions (batches)
+
+Upload a prescription as a photo or PDF and MedCoAI reads every medicine line (name, strength, form, directions, quantity as written; up to 8), then verifies them all in one call to the MCP tool `lookup_prescription_labels`. Each item is matched to U.S. prescription or OTC products by every identifying ingredient word and by strength when one is written, never as a combination product it doesn't name. One matching product's FDA label stands in for the item, with uses, boxed warning, contraindications, warnings, interactions, and common side effects capped to short excerpts. Dosing sections stay out of scope; the prescription's own directions are quoted as written. Follow-up questions can be about one medicine or all of them.
+
+Privacy: the reading schema has no fields for the patient, prescriber, pharmacy, or Rx number, and rejects any it is sent; directions are also scrubbed of doctor names, dates, and long ID numbers. Only the medicine lines are kept, in memory, for the chat's 30-minute lifetime. In live mode the uploaded document itself goes to Gemini.
+
+Replay mode includes a synthetic sample prescription (`otc_app/web/demo/sample-prescription.png`, marked as a test fixture) with recorded openFDA records for lisinopril, atorvastatin, and metformin.
+
+## Architecture
+
+[docs/architecture.excalidraw](docs/architecture.excalidraw) maps how the browser, the FastAPI server, the photo verification pipeline, the Gemini conversation loop, the shared MCP session, the MCP server, and openFDA connect. Open it at [excalidraw.com](https://excalidraw.com) with File → Open.
+
 ## Verify
 
 ```powershell
