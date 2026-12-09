@@ -44,6 +44,7 @@ const ui = {
 const DEFAULT_QUESTION = "What is this medicine, and has it been recalled?";
 const DEMO_QUESTIONS = {"prescription-batch": "What's on this prescription, and what is each one for?"};
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const HEALTH_RETRY_MS = 15_000;
 const CASE_LABELS = {
   "allegra-package": "Allegra · verified label",
   "wrong-strength": "Dolo 650 · wrong strength",
@@ -559,10 +560,13 @@ function showSentPhoto(reply, file) {
   scrollChatToBottom();
 }
 
+function canChat() {
+  return state.health?.mode === "replay" || state.health?.vision_configured === true;
+}
+
 function updateControls() {
   const busy = Boolean(state.activeRun);
-  const available = state.health?.mode === "replay" || state.health?.vision_configured;
-  ui.send.disabled = !available || busy || !ui.question.value.trim()
+  ui.send.disabled = !canChat() || busy || !ui.question.value.trim()
     || (state.health?.mode === "replay" && state.file && !ui.replayPicker.value);
   ui.send.hidden = busy;
   ui.stop.hidden = !busy;
@@ -759,32 +763,42 @@ async function sendMessage(demoCase = "") {
   }
 }
 
+let healthCheckInProgress = false;
+let healthRetryTimer;
+
 async function connect() {
-  updateControls();
+  if (healthCheckInProgress || document.hidden) return;
+  window.clearTimeout(healthRetryTimer);
+  healthCheckInProgress = true;
   try {
-    const response = await fetch("/health");
+    const response = await fetch("/health", {cache: "no-store", signal: AbortSignal.timeout(10_000)});
     if (!response.ok) throw new Error("The backend did not respond.");
     state.health = await response.json();
     const replay = state.health.mode === "replay";
-    const available = replay || state.health.vision_configured;
+    const available = canChat();
     ui.modeLabel.textContent = replay ? "Replay mode" : available ? "Live vision" : "Live vision unavailable";
     ui.modeDot.dataset.mode = available ? state.health.mode : "unavailable";
     ui.modeNote.textContent = replay
       ? "Replay uses saved records. Choose a replay case when attaching a photo."
       : available
         ? "Gemini processes medicine photos and questions."
-        : "Live vision needs a Gemini key on the server.";
+        : "Live vision is not configured on the server yet. Checking again shortly.";
     ui.demoSection.hidden = !replay;
     const cases = new Set(state.health.replay_cases);
+    const selectedCase = ui.replayPicker.value;
     ui.replayPicker.replaceChildren(new Option("Choose a replay case", ""));
     for (const id of cases) ui.replayPicker.add(new Option(CASE_LABELS[id] || id, id));
+    if (cases.has(selectedCase)) ui.replayPicker.value = selectedCase;
     for (const button of ui.demos) button.hidden = !cases.has(button.dataset.demo);
   } catch {
+    state.health = null;
     ui.modeLabel.textContent = "Disconnected";
     ui.modeDot.dataset.mode = "unavailable";
-    ui.modeNote.textContent = "The MedCoAI backend could not be reached. Reload to reconnect.";
+    ui.modeNote.textContent = "Trying to reconnect to MedCoAI…";
   } finally {
+    healthCheckInProgress = false;
     updateControls();
+    if (!canChat() && !document.hidden) healthRetryTimer = window.setTimeout(connect, HEALTH_RETRY_MS);
   }
 }
 
@@ -938,4 +952,10 @@ ui.composer.addEventListener("drop", (event) => {
   receiveFile(event.dataTransfer.files[0]);
 });
 
+document.addEventListener("visibilitychange", connect);
+window.addEventListener("online", connect);
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) void connect();
+});
+updateControls();
 void connect();

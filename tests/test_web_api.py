@@ -12,12 +12,22 @@ class WebApiTests(unittest.IsolatedAsyncioTestCase):
             homepage = await client.get("/")
             self.assertEqual(homepage.status_code, 200)
             self.assertIn("MedCoAI", homepage.text)
+            self.assertEqual(homepage.headers["cache-control"], "no-cache")
             for path, media_type in (("styles.css", "text/css"), ("app.js", "text/javascript")):
                 with self.subTest(path=path):
                     asset = await client.get(f"/assets/{path}")
                     self.assertEqual(asset.status_code, 200)
                     self.assertTrue(asset.headers["content-type"].startswith(media_type))
+                    self.assertEqual(asset.headers["cache-control"], "no-cache")
             self.assertEqual((await client.get("/assets/index.html")).status_code, 404)
+
+    async def test_health_status_is_not_cached(self):
+        transport = httpx.ASGITransport(app=create_app("live"))
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get("/health")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["mode"], "live")
+            self.assertEqual(response.headers["cache-control"], "no-store")
 
     async def test_demo_can_run_through_analysis_in_replay_mode(self):
         transport = httpx.ASGITransport(app=create_app("replay"))

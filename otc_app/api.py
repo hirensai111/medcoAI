@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 
 from .chat import ChatBusy, ChatStore, ChatStoreFull, chat_turn
@@ -84,13 +84,13 @@ def create_app(mode: Mode = "replay") -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     async def homepage() -> FileResponse:
-        return FileResponse(WEB / "index.html", media_type="text/html")
+        return FileResponse(WEB / "index.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/assets/{asset}", include_in_schema=False)
     async def web_asset(asset: str) -> FileResponse:
         if asset not in WEB_ASSETS:
             raise HTTPException(status_code=404)
-        return FileResponse(WEB / asset, media_type=WEB_ASSETS[asset])
+        return FileResponse(WEB / asset, media_type=WEB_ASSETS[asset], headers={"Cache-Control": "no-cache"})
 
     @app.get("/demo-images/{case}", include_in_schema=False)
     async def demo_image(case: str) -> FileResponse:
@@ -99,7 +99,8 @@ def create_app(mode: Mode = "replay") -> FastAPI:
         return FileResponse(WEB / "demo" / DEMO_FILES[case], media_type="image/png")
 
     @app.get("/health")
-    async def health() -> dict[str, Any]:
+    async def health(response: Response) -> dict[str, Any]:
+        response.headers["Cache-Control"] = "no-store"
         return {
             "mode": mode,
             "vision_configured": mode == "live" and bool(os.getenv("GEMINI_API_KEY")),
