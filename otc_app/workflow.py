@@ -11,7 +11,8 @@ from .mcp_connection import McpConnection, mcp_parameters  # noqa: F401  (mcp_pa
 from .trace import Steps, provider_name
 from .vision import AnalysisError, Reading, ToolRequest, VisionAgent
 
-RECALL_MENTION = re.compile(r"\brecall(?:s|ed)?\b", re.I)
+QUESTION_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+RECALL_MENTION =re.compile(r"\brecall(?:s|ed)?\b", re.I)
 RECALL_OPT_OUT = re.compile(r"\b(?:do\s+not|don['’]t|skip|without)\b[^.!?]{0,45}\brecalls?\b", re.I)
 
 
@@ -45,6 +46,54 @@ def recall_request(reading: Reading, label: dict[str, Any]) -> ToolRequest:
         {key: value for key, value in values.items() if value is not None},
         "Search FDA enforcement records for the verified OTC product and visible lot.",
     )
+
+
+def prescription_request(reading: Reading) -> ToolRequest:
+    """One batch request for every medicine line. Only drug details leave the reading."""
+    items = [
+        line.model_dump(include={"name", "strength", "dosage_form"}, exclude_none=True)
+        for line in reading.prescription_items
+    ]
+    return ToolRequest(
+        "lookup_prescription_labels", {"items": items},
+        "Verify every medicine on the prescription against FDA labels in one batch call.",
+    )
+
+
+LOOKUP_KEYS = ("status", "found", "reason", "match_level", "matching_products", "note", "label", "candidates", "message")
+
+
+def format_prescription_answer(reading: Reading, result: dict[str, Any]) -> dict[str, Any]:
+    rows = result.get("results") or []
+    items = []
+    for index, line in enumerate(reading.prescription_items):
+        row = rows[index] if index < len(rows) else None
+        if row is None or (row.get("item") or {}).get("name") != line.name:
+            # Results are paired by position; never attach one medicine's label to another.
+            row = {"status": "error", "found": False,
+                   "message": result.get("message") or "The batch lookup did not return this item."}
+        lookup = {key: row[key] for key in LOOKUP_KEYS if row.get(key) is not None}
+        items.append({**line.model_dump(exclude_none=True), "lookup": lookup})
+    found = sum(1 for item in items if item["lookup"].get("found"))
+    count = len(items)
+    noun = "medicine" if count == 1 else "medicines"
+    if result.get("status") == "error" and not found:
+        message = f"I read {count} {noun} from the prescription, but the FDA label lookup could not be completed."
+    else:
+        message = f"I read {count} {noun} from the prescription and matched {found} of them to FDA labels."
+    if reading.prescription_lines_omitted:
+        message += (
+            f" It lists {reading.prescription_lines_omitted} more, beyond the {count} I can check at once; "
+            "ask about those separately."
+        )
+    return {
+        "status": "prescription",
+        "message": message,
+        "prescription": {
+            "items": items, "found_count": found, "batch_status": result.get("status"),
+            "lines_omitted": reading.prescription_lines_omitted,
+        },
+    }
 
 
 def wants_recall(question: str, inferred: bool = False) -> bool:
@@ -172,46 +221,73 @@ async def analyze(
     """Run one photo question. Pass the app's shared ``mcp`` connection; without one,
     a temporary server is started and stopped for this call."""
     steps = steps or Steps(provider_name(agent, replay))
-    call = steps.start("model", "read_photo", "Read package photo", {
-        "image": {"mime_type": mime_type, "bytes": len(image)}, "question": question,
-    })
-    started = perf_counter()
-    yield "step_start", call
-    try:
-        reading = await agent.read_image(image, mime_type, question)
-    except AnalysisError as error:
-        yield "step_result", Steps.finish(call, started, "error", error_output(error))
-        raise
-    reading = reading.model_copy(update={"recall_requested": wants_recall(question, reading.recall_requested)})
-    yield "step_result", Steps.finish(call, started, "ok", reading.model_dump(exclude_none=True))
+    # A live model occasionally returns an incomplete reading (for example a prescription with
+    # no medicine lines). Read once more before giving up; replay readings are fixed, so skip it there.
+    for attempt in range(1 if replay else 2):
+        call = steps.start(
+            "model", "read_photo",
+            "Read the photo or document" if attempt == 0 else "Read again (first reading was incomplete)",
+            {"image": {"mime_type": mime_type, "bytes": len(image)}, "question": question},
+        )
+        started = perf_counter()
+        yield "step_start", call
+        try:
+            reading = await agent.read_image(image, mime_type, question)
+        except AnalysisError as error:
+            yield "step_result", Steps.finish(call, started, "error", error_output(error))
+            raise
+        reading = reading.model_copy(update={
+            "recall_requested": wants_recall(question, reading.recall_requested),
+            # A year printed on the document (e.g. its date) is not a request to filter recalls.
+            "since_year": reading.since_year if QUESTION_YEAR.search(question) else None,
+        })
+        yield "step_result", Steps.finish(call, started, "ok", reading.model_dump(exclude_none=True))
+        incomplete = reading.kind == "unreadable" or (reading.kind == "prescription" and not reading.prescription_items)
+        if not incomplete:
+            break
     yield "reading", {"data_mode": "replay" if replay else "live", **reading.model_dump(exclude_none=True)}
-    if reading.kind != "medicine" or not (reading.brand or reading.generic):
+    prescription = reading.kind == "prescription"
+    if not (reading.prescription_items if prescription else reading.kind == "medicine" and (reading.brand or reading.generic)):
         is_other = reading.kind == "non_medicine"
         skip = steps.start("agent", "skip_tools", "Skip tool calls", {"kind": reading.kind})
         yield "step_start", skip
         yield "step_result", Steps.finish(skip, perf_counter(), "skipped", {
             "reason": "The image is not a medicine package." if is_other
+            else "No medicine lines could be read from the prescription." if prescription
             else "No brand or generic name could be read, so there is nothing to look up.",
         })
         yield "answer", {
             "status": "non_medicine" if is_other else "unreadable",
             "message": (
-                "This image does not appear to show a medicine package."
-                if is_other else "I could not read enough to identify one medicine. Please upload a clearer package photo."
+                "This image does not appear to show a medicine package or prescription."
+                if is_other else "I couldn't read any medicines on this prescription. Please upload a clearer photo or PDF."
+                if prescription else "I could not read enough to identify one medicine. Please upload a clearer package photo."
             ),
         }
         return
 
     label_result: dict[str, Any] = {}
     recall_result: dict[str, Any] | None = None
-    next_tool = label_request(reading, generic=not bool(reading.brand))
-    reason = "Verify the photographed package against the FDA label records."
+    next_tool = prescription_request(reading) if prescription else label_request(reading, generic=not bool(reading.brand))
+    reason = (
+        "Verify every medicine read from the prescription in one batch call." if prescription
+        else "Verify the photographed package against the FDA label records."
+    )
     own_connection = mcp is None
     connection = mcp or McpConnection(replay)
     holder: dict[str, Any] = {}
     try:
         async for event in open_mcp(connection, steps, holder):
             yield event
+        if prescription:
+            async for event in model_tool_request(agent, next_tool, steps, reason, holder):
+                yield event
+            if "error" in holder:
+                raise holder["error"]
+            async for event in mcp_tool_call(connection, next_tool.name, next_tool.arguments, steps, holder):
+                yield event
+            yield "answer", format_prescription_answer(reading, holder["result"])
+            return
         for _ in range(3):
             async for event in model_tool_request(agent, next_tool, steps, reason, holder):
                 yield event

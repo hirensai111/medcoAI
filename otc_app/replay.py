@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .vision import PrintedIngredient, Reading, ToolRequest
+from .vision import PrescribedLine, PrintedIngredient, Reading, ToolRequest
 
 READINGS = {
     "confirmed-recall-lot": Reading(
@@ -35,6 +35,18 @@ READINGS = {
     ),
     "non-medicine": Reading(kind="non_medicine"),
     "unreadable": Reading(kind="unreadable"),
+    # A synthetic sample prescription (test fixture): three medicines, no patient details kept.
+    "prescription-batch": Reading(
+        kind="prescription",
+        prescription_items=[
+            PrescribedLine(name="Lisinopril", strength="10 mg", dosage_form="tablet",
+                           directions="Take 1 tablet by mouth once daily", quantity="30"),
+            PrescribedLine(name="Atorvastatin", strength="20 mg", dosage_form="tablet",
+                           directions="Take 1 tablet by mouth at bedtime", quantity="30"),
+            PrescribedLine(name="Metformin HCl", strength="500 mg", dosage_form="tablet",
+                           directions="Take 1 tablet by mouth twice daily with meals", quantity="60"),
+        ],
+    ),
 }
 
 

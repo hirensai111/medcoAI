@@ -29,6 +29,7 @@ DEMO_FILES = {
     "no-label-match": "saridon.png",
     "non-medicine": "candy-wrapper.png",
     "wrong-strength": "dolo-650.png",
+    "prescription-batch": "sample-prescription.png",
 }
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,9 @@ def mime_type_for(image: bytes) -> str:
         return "image/png"
     if image.startswith(b"RIFF") and image[8:12] == b"WEBP":
         return "image/webp"
-    raise HTTPException(status_code=415, detail="Upload a JPEG, PNG, or WebP package photo.")
+    if image.startswith(b"%PDF-"):
+        return "application/pdf"
+    raise HTTPException(status_code=415, detail="Upload a JPEG, PNG, or WebP photo, or a PDF.")
 
 
 def event(name: str, data: dict[str, Any]) -> str:

@@ -206,6 +206,143 @@ def specific_ingredient_answer(brand: str, label: Mapping[str, Any], ingredient:
     return f"The {brand} ingredient information I have doesn't list {ingredient}. For allergy questions, check the full Drug Facts label and confirm with a pharmacist."
 
 
+# ---------------------------------------------------------------- prescriptions
+
+RX_TOGETHER = re.compile(r"\b(?:together|interact\w*|combin\w*|mix\w*|same time)\b", re.I)
+RX_SIDE_EFFECTS = re.compile(r"\bside[\s-]?effects?\b|\badverse\b", re.I)
+RX_DIRECTIONS = re.compile(r"\b(?:directions?|how (?:do|should) i take|when (?:do|should) i take|how often|dose|dosage|schedule)\b", re.I)
+RX_RECALL = re.compile(r"\brecall\w*\b", re.I)
+RX_USES = re.compile(INDICATION.pattern + r"|\bwhat(?:['’]s| is| are)\b.{0,40}\bfor\b", re.I)
+SECTION_HEADING = re.compile(r"^\s*(?:\d+(?:\.\d+)*\s+)?(?:[A-Z][A-Z&,/()-]*\s+){1,6}(?=[A-Z][a-z]|\d)")
+LOOKUP_PROBLEMS = {
+    "mismatch": "I couldn't match that strength to an FDA-listed product",
+    "empty": "I couldn't find it in the FDA records",
+    "ambiguous": "the FDA lookup was inconclusive",
+    "error": "the FDA lookup didn't complete",
+}
+
+
+LABEL_REFERENCES = re.compile(r"\s*\(\s*\d+(?:\.\d+)*(?:\s*,\s*\d+(?:\.\d+)*)*\s*\)|\s*\[\s*see [^\]]*\]", re.I)
+SUBSECTION_TITLE = re.compile(r"^\d+(?:\.\d+)+\s+(?:[A-Z][A-Za-z-]*\s+){1,5}(?=[A-Z])")
+# Pointer and boilerplate sentences that carry no facts on their own.
+UNHELPFUL_SENTENCE = re.compile(
+    r"(?:table \d|see full prescribing|because clinical trials|the following (?:adverse reactions|are discussed)|"
+    r"(?:other|these) (?:sections|reactions are discussed))",
+    re.I,
+)
+
+
+def label_sentence(text: str | None, limit: int = 300, count: int = 1) -> str | None:
+    """Readable opening sentences of a label section: no heading, no "(1.1)" or "[see ...]"
+    references, skipping pointer and boilerplate sentences, cut at a word boundary."""
+    if not text:
+        return None
+    text = SECTION_HEADING.sub("", " ".join(text.split()), count=1)
+    text = LABEL_REFERENCES.sub("", SUBSECTION_TITLE.sub("", text, count=1))
+    sentences = [part.strip() for part in re.split(r"(?<=[a-z0-9)])\.\s+", text) if part.strip()]
+    useful = [part for part in sentences if not UNHELPFUL_SENTENCE.match(part)] or sentences[:1]
+    if not useful:
+        return None
+    pick = ". ".join(part.rstrip(".") for part in useful[:count]) + "."
+    if len(pick) > limit:
+        return pick[:limit].rsplit(" ", 1)[0].rstrip(" ,;:") + " …"
+    return pick
+
+
+IGNORED_NAME_WORDS = {"hcl", "hydrochloride", "tablet", "tablets", "capsule", "capsules", "er", "xr", "xl", "sr", "mg"}
+
+
+def drug_key_words(item: Mapping[str, Any]) -> list[set[str]]:
+    """Ways a question can name this item: each written, generic, or brand name as a word set."""
+    label = (item.get("lookup") or {}).get("label") or {}
+    names = (item.get("name"), label.get("generic"), label.get("brand"))
+    word_sets = [set(normalize_name(name).split()) - IGNORED_NAME_WORDS for name in names if name]
+    return [words for words in word_sets if words]
+
+
+def is_mentioned(item: Mapping[str, Any], question_words: set[str]) -> bool:
+    return any(words <= question_words for words in drug_key_words(item))
+
+
+def prescription_line(item: Mapping[str, Any], focus: str) -> str:
+    name = " ".join(filter(None, (item.get("name"), item.get("strength"))))
+    lookup = item.get("lookup") or {}
+    label = lookup.get("label") or {}
+    if focus == "directions":
+        directions = item.get("directions")
+        return f"• {name}: your prescription says “{directions}”." if directions else f"• {name}: I couldn't read directions for this one."
+    if not lookup.get("found"):
+        problem = LOOKUP_PROBLEMS.get(lookup.get("status"), "it couldn't be verified")
+        return f"• {name}: {problem}, so I can't share FDA label details. Please confirm the name with your pharmacist."
+    generic = label.get("generic") or item.get("name")
+    if focus == "uses":
+        detail = label_sentence(label.get("uses") or label.get("purpose"))
+    elif focus == "warnings":
+        boxed = label_sentence(label.get("boxed_warning"), limit=420, count=2)
+        detail = (
+            f"Boxed warning: {boxed} (See the full label for every warning.)" if boxed
+            else label_sentence(label.get("warnings") or label.get("contraindications"), limit=420, count=2)
+        )
+    elif focus == "side_effects":
+        detail = label_sentence(label.get("common_side_effects"))
+    elif focus == "interactions":
+        detail = label_sentence(label.get("drug_interactions"))
+    else:
+        detail = label_sentence(label.get("uses") or label.get("purpose"))
+        directions = item.get("directions")
+        if directions:
+            detail = f"{detail or ''} Directions as written: “{directions}”.".strip()
+    return f"• {name} ({generic}): {detail or 'the label I have does not cover this.'}"
+
+
+def prescription_answer(question: str, prescription: Mapping[str, Any]) -> str:
+    items = list(prescription.get("items") or [])
+    if not items:
+        return "I couldn't read any medicines from that prescription. Please upload a clearer photo or PDF."
+    words = set(normalize_name(question).split())
+    mentioned = [item for item in items if is_mentioned(item, words)]
+    chosen = mentioned or items
+
+    if RX_RECALL.search(question):
+        return (
+            "Recalls are tracked by product and lot, and a prescription doesn't show the lot number. "
+            "Share a photo of the pharmacy bottle or box label with the lot visible and I'll check FDA recall records."
+        )
+    if RX_TOGETHER.search(question):
+        lines = [prescription_line(item, "interactions") for item in chosen]
+        return (
+            "From the drug-interaction sections of their FDA labels:\n" + "\n".join(lines)
+            + "\n\nYour prescriber chose these together; your pharmacist can check them against anything else you take, "
+            "including OTC medicines and supplements."
+        )
+    if RX_DIRECTIONS.search(question):
+        lines = [prescription_line(item, "directions") for item in chosen]
+        return "\n".join(lines) + "\n\nFollow the directions on your pharmacy label, and ask your pharmacist if anything is unclear."
+    for pattern, focus, intro in (
+        (RX_SIDE_EFFECTS, "side_effects", "Common side effects listed on the FDA labels:"),
+        (WARNINGS, "warnings", "Key warnings from the FDA labels:"),
+        (RX_USES, "uses", "What the FDA labels say they're used for:"),
+    ):
+        if pattern.search(question):
+            return intro + "\n" + "\n".join(prescription_line(item, focus) for item in chosen)
+
+    found = sum(1 for item in items if (item.get("lookup") or {}).get("found"))
+    count = len(items)
+    header = f"Your prescription lists {count} medicine{'s' if count != 1 else ''}; {found} matched FDA labels:"
+    ingredient_only = any((item.get("lookup") or {}).get("match_level") == "ingredient_only" for item in items)
+    basis = (
+        "I matched each one by ingredient, and by strength where it was written,"
+        if ingredient_only else "I matched each one by ingredient and strength,"
+    )
+    omitted = prescription.get("lines_omitted") or 0
+    more = f"\n\nIt lists {omitted} more medicine{'s' if omitted != 1 else ''} I didn't check; ask about those separately." if omitted else ""
+    return (
+        header + "\n" + "\n".join(prescription_line(item, "summary") for item in chosen)
+        + f"\n\n{basis} so the label content applies even if your pharmacy's manufacturer differs. "
+        "Ask me about uses, warnings, side effects, or taking them together." + more
+    )
+
+
 async def answer_question(
     question: str,
     evidence: Mapping[str, Any],
@@ -219,6 +356,8 @@ async def answer_question(
         return "Hi, I’m MedCoAI. Share a photo of a U.S. over-the-counter medicine and ask about its ingredients, uses, warnings, or recalls."
     if re.fullmatch(r"(?:thanks|thank you|thank you so much|got it)[\s!.?]*", question, re.I):
         return "You’re welcome. You can ask a follow-up or share another package photo."
+    if evidence.get("prescription"):
+        return prescription_answer(question, evidence["prescription"])
 
     label = evidence.get("label") if evidence.get("status") == "identified" else None
     notes = reading.model_dump() if isinstance(reading, Reading) else reading or {}

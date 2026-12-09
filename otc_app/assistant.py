@@ -63,6 +63,23 @@ Accuracy rules:
 - Do not diagnose. Do not state doses, dosing intervals, or maximum daily amounts, even from
   general knowledge: the records here leave out dosing directions on purpose. For "how much" or
   "how often" questions, point the user to the Directions section on their package and a pharmacist.
+  Exception: you may quote a prescription's own directions exactly as written in CONTEXT, saying they
+  come from the prescription. Never change, convert, or add to them.
+
+Prescriptions (CONTEXT.prescription):
+- Each item is a medicine line as written, with its FDA label lookup. Labels were matched by ingredient
+  and strength, not the exact package the pharmacy dispensed; say so if asked about the specific product.
+- Answer about one item or all of them as the question asks. For several items, use a short "- " list.
+- For taking them together, use each label's drug_interactions, note that the prescriber chose the
+  combination, and suggest the pharmacist check it against other medicines and supplements.
+- To verify more medicines from a prescription, use lookup_prescription_labels with every item at once.
+- A prescription shows no lot numbers, so recalls cannot be matched to the user's supply from it; ask for
+  a photo of the pharmacy bottle label with the lot visible.
+- If an item has no FDA label (for example a brand sold outside the U.S., or a vitamin or supplement),
+  say it isn't in the FDA records searched, then still help: use what the prescription itself says (such as
+  "(B-vitamin)") and general knowledge of what the product usually is, marked as general knowledge, and
+  include "general" in the sources tag. Don't stop at "I can't provide information".
+- Never ask for or mention the patient's or prescriber's identity.
 - For personal health conditions, prescription-drug interactions, pregnancy, or children, give the
   general picture and the relevant label warnings, then suggest checking with a pharmacist or doctor.
 - If the user describes an overdose or emergency, tell them to call 911 or Poison Control
@@ -83,37 +100,90 @@ transcription), general (your general knowledge).
 
 
 def gemini_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
-    """Reduce an MCP (Pydantic) input schema to the subset Gemini function calling accepts."""
-    properties = {}
-    for key, spec in (schema.get("properties") or {}).items():
-        options = [option for option in spec.get("anyOf", [spec]) if option.get("type") != "null"]
-        chosen = {**(options[0] if len(options) == 1 else spec)}
+    """Reduce an MCP (Pydantic) input schema to the subset Gemini function calling accepts:
+    inline $ref definitions, drop null options, keep type/enum/description/items/properties."""
+    definitions = schema.get("$defs") or {}
+
+    def resolve(spec: Mapping[str, Any]) -> Mapping[str, Any]:
+        reference = spec.get("$ref")
+        return definitions.get(reference.rsplit("/", 1)[-1], {}) if reference else spec
+
+    def simplify(spec: Mapping[str, Any]) -> dict[str, Any]:
+        spec = resolve(spec)
+        options = [resolve(option) for option in spec.get("anyOf", [spec]) if option.get("type") != "null"]
+        chosen = options[0] if len(options) == 1 else spec
+        reduced = {name: value for name, value in chosen.items() if name in {"type", "enum", "description"}}
         if "description" in spec:
-            chosen["description"] = spec["description"]
-        properties[key] = {name: value for name, value in chosen.items() if name in {"type", "enum", "description"}}
-    return {"type": "object", "properties": properties, "required": list(schema.get("required") or [])}
+            reduced["description"] = spec["description"]
+        if chosen.get("type") == "array" and "items" in chosen:
+            reduced["items"] = simplify(chosen["items"])
+        if "properties" in chosen:
+            reduced["type"] = "object"
+            reduced["properties"] = {key: simplify(value) for key, value in chosen["properties"].items()}
+            reduced["required"] = list(chosen.get("required") or [])
+        return reduced
+
+    root = simplify(schema)
+    return {"type": "object", "properties": root.get("properties", {}), "required": root.get("required", [])}
 
 
 def normalize(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+def tokens(text: str) -> str:
+    """Lowercase word tokens with single spaces and padding, for whole-word comparisons."""
+    return " " + " ".join(re.findall(r"[a-z0-9]+(?:[.-][a-z0-9]+)*", text.lower())) + " "
+
+
+# Context fields whose values can ground a tool argument. Label prose (uses, warnings, ...) is
+# deliberately excluded: a drug name that only appears inside a label paragraph is not grounded.
+IDENTIFIER_FIELDS = {
+    "name", "brand", "generic", "strength", "dosage_form", "manufacturer", "package_ndc", "product_ndc",
+    "package_size", "lot", "brand_name", "generic_name", "recall_number",
+}
+
+
+def identifier_text(value: Any, key: str | None = None) -> list[str]:
+    if isinstance(value, Mapping):
+        return [text for child, item in value.items() for text in identifier_text(item, child)]
+    if isinstance(value, list):
+        return [text for item in value for text in identifier_text(item, key)]
+    return [str(value)] if key in IDENTIFIER_FIELDS and isinstance(value, str | int) else []
+
+
 def ungrounded_arguments(arguments: Mapping[str, Any], allowed_text: str) -> list[str]:
-    """Names of arguments whose values the user or the gathered records never mentioned."""
-    problems = []
-    for key, value in arguments.items():
+    """Paths of argument values the user or the gathered records never mentioned.
+
+    Nested values are checked too, e.g. items[1].name in a prescription batch.
+    """
+    problems: list[str] = []
+    allowed_text = tokens(allowed_text)
+
+    def check(path: str, key: str, value: Any) -> None:
         if key == "search_by":
-            continue
-        if isinstance(value, bool):
-            problems.append(key)
+            return
+        if isinstance(value, Mapping):
+            for child, item in value.items():
+                check(f"{path}.{child}", child, item)
+        elif isinstance(value, list):
+            if not value:
+                problems.append(path)
+            for index, item in enumerate(value):
+                check(f"{path}[{index}]", key, item)
+        elif isinstance(value, bool):
+            problems.append(path)
         elif isinstance(value, int | float):
             if key != "since_year" or not FIRST_RECALL_YEAR <= value <= date.today().year:
-                problems.append(key)
+                problems.append(path)
         elif isinstance(value, str):
-            if not value.strip() or normalize(value) not in allowed_text:
-                problems.append(key)
+            if not value.strip() or tokens(value) not in allowed_text:
+                problems.append(path)
         else:
-            problems.append(key)
+            problems.append(path)
+
+    for key, value in arguments.items():
+        check(key, key, value)
     return problems
 
 
@@ -150,9 +220,11 @@ async def converse(
     """Stream one conversational turn. Sets holder["answer"] and holder["sources"],
     or holder["failed"] (an AnalysisError) if the model could not answer."""
     context_json = json.dumps(context, ensure_ascii=False)
-    allowed_text = normalize(" ".join(
-        [question, context_json, *(turn["content"] for turn in history if turn.get("role") == "user")]
-    ))
+    # Tool arguments are grounded by what the user typed and by identifiers in the gathered
+    # records, compared as whole words ("5 mg" is not grounded by "15 mg").
+    allowed_text = " | ".join(
+        [question, *(turn["content"] for turn in history if turn.get("role") == "user"), *identifier_text(context)]
+    )
 
     mcp_holder: dict[str, Any] = {}
     async for event in open_mcp(mcp, steps, mcp_holder):

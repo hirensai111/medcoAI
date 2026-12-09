@@ -25,6 +25,8 @@ from .workflow import (
 )
 
 CHAT_TTL_SECONDS = 30 * 60
+# Products looked up by name that stay in the model's context; fits a full prescription batch.
+MAX_LOOKUPS = 8
 MAX_CHATS = 64
 RECALL_SINCE = re.compile(r"\b(?:since|from)\s+((?:19|20)[0-9]{2})\b", re.I)
 RECALL_SCOPE_FOLLOWUP = re.compile(r"(?:what about |and |only )?(?:since|from) (?:19|20)[0-9]{2}[?.! ]*", re.I)
@@ -147,12 +149,15 @@ def evidence_summary(evidence: dict[str, Any]) -> dict[str, Any]:
 def chat_context(chat: Conversation) -> dict[str, Any]:
     """Everything verified so far in this chat, as the model's CONTEXT block."""
     context: dict[str, Any] = {}
+    evidence = chat.evidence
     if chat.reading:
         context["photo_transcription"] = {
             key: value for key, value in chat.reading.items()
-            if key not in {"data_mode", "recall_requested", "since_year"}
+            if key not in {"data_mode", "recall_requested", "since_year", "prescription_items"}
         }
-    evidence = chat.evidence
+    if evidence.get("prescription"):
+        # Each line as written, with its FDA label lookup. No patient details exist to include.
+        context["prescription"] = evidence["prescription"]
     if evidence:
         context["photo_lookup"] = {"status": evidence.get("status"), "summary": evidence.get("message")}
         if evidence.get("label"):
@@ -177,7 +182,14 @@ def record_tool_result(
     primary = chat.evidence.get("label") or {}
     primary_names = {normalize(value) for value in (primary.get("brand"), (chat.reading or {}).get("brand")) if value}
     asked = arguments.get("name") or ""
-    if name == "lookup_drug_label":
+    if name == "lookup_prescription_labels":
+        for row in result.get("results") or []:
+            item = row.get("item") or {}
+            if item.get("name"):
+                # Key by name and strength, so two strengths of one drug don't overwrite each other.
+                key = " ".join(filter(None, (item["name"], item.get("strength"))))
+                chat.lookups[key] = {name: row.get(name) for name in ("status", "match_level", "label", "candidates") if row.get(name)}
+    elif name == "lookup_drug_label":
         if result.get("found"):
             label = result["label"]
             if normalize(label.get("brand") or "") in primary_names:
@@ -199,7 +211,7 @@ def record_tool_result(
             if turn.get("label") and normalize(turn["label"].get("brand") or "") == normalize(asked):
                 turn["recall_check"] = result
     # Keep only the most recent few lookups in the model's context.
-    while len(chat.lookups) > 4:
+    while len(chat.lookups) > MAX_LOOKUPS:
         chat.lookups.pop(next(iter(chat.lookups)))
 
 

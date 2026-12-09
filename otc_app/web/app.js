@@ -42,6 +42,7 @@ const ui = {
 };
 
 const DEFAULT_QUESTION = "What is this medicine, and has it been recalled?";
+const DEMO_QUESTIONS = {"prescription-batch": "What's on this prescription, and what is each one for?"};
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 const CASE_LABELS = {
   "allegra-package": "Allegra · verified label",
@@ -52,16 +53,18 @@ const CASE_LABELS = {
   "no-label-match": "Saridon · no label match",
   "non-medicine": "Candy wrapper · non-medicine",
   "unreadable": "Unreadable photo",
+  "prescription-batch": "Sample prescription · 3 medicines",
 };
 const TOOL_LABELS = {
   lookup_drug_label: "Look up drug label",
   check_recalls: "Check FDA recalls",
+  lookup_prescription_labels: "Verify prescription (batch)",
 };
 const KIND_LABELS = {model: "Model", mcp: "MCP", tool: "Tool", agent: "Agent"};
 const SOURCE_LABELS = {
   label: ["FDA label", "fda"],
   recall: ["FDA recall records", "fda"],
-  photo: ["Your package photo", "neutral"],
+  photo: ["Your photo or prescription", "neutral"],
   general: ["General knowledge · not from FDA records", "general"],
 };
 const STEP_STATES = {
@@ -78,10 +81,12 @@ const TOOL_STATES = {
   mismatch: ["Mismatch", "warning"],
   ambiguous: ["Inconclusive", "warning"],
   outside_scope: ["Outside scope", "warning"],
+  partial: ["Partly found", "warning"],
   error: ["Error", "error"],
 };
 const ANSWER_STATES = {
   identified: ["Verified label", "success"],
+  prescription: ["Prescription read", "success"],
   mismatch: ["Package mismatch", "warning"],
   empty: ["No matching label", "neutral"],
   ambiguous: ["Inconclusive", "warning"],
@@ -166,7 +171,10 @@ function renderReading(parent, reading) {
   ]);
   const card = element("section", "result-card");
   card.append(element("h3", null, reading.data_mode === "replay" ? "Replay transcription" : "Photo transcription"));
-  if (values.childElementCount) card.append(values);
+  if (reading.kind === "prescription") {
+    card.append(element("p", "result-note",
+      (reading.prescription_items || []).length + " medicine lines read. Patient and prescriber details are not requested or stored."));
+  } else if (values.childElementCount) card.append(values);
   else {
     const message = reading.kind === "non_medicine"
       ? "The input was classified as a non-medicine image."
@@ -174,6 +182,55 @@ function renderReading(parent, reading) {
     card.append(element("p", "result-note", message));
   }
   parent.append(card);
+}
+
+const LOOKUP_STATES = {
+  found: ["FDA label found", "success"],
+  mismatch: ["Strength not found", "warning"],
+  empty: ["Not in FDA records", "neutral"],
+  ambiguous: ["Inconclusive", "warning"],
+  error: ["Lookup error", "error"],
+};
+
+function renderPrescription(parent, prescription) {
+  const card = element("section", "result-card prescription-card");
+  card.append(element("h3", null, "Prescription · " + prescription.items.length + " medicines"));
+  const list = element("ol", "rx-list");
+  for (const item of prescription.items) {
+    const lookup = item.lookup || {};
+    const label = lookup.label || {};
+    const row = element("li", "rx-item");
+    const head = element("div", "rx-head");
+    head.append(
+      element("strong", null, [item.name, item.strength, item.dosage_form].filter(Boolean).join(" ")),
+      pill(...(LOOKUP_STATES[lookup.status] || [lookup.status || "Unknown", "neutral"])),
+    );
+    row.append(head);
+    if (item.directions) row.append(element("p", "rx-directions", "As written: " + item.directions));
+    if (lookup.found) {
+      row.append(details([
+        ["FDA generic name", label.generic], ["Product type", label.product_type],
+        ["Matched by", lookup.match_level === "ingredient_only" ? "Ingredient only (no strength written)" : "Ingredient and strength"],
+        ["Matching products", lookup.matching_products], ["Example labeler", label.manufacturer],
+      ]));
+      sourceLink(row, label.source_url, "FDA label for " + item.name);
+    } else if (lookup.message) {
+      row.append(element("p", "result-note", lookup.message));
+    }
+    list.append(row);
+  }
+  card.append(list);
+  if (prescription.lines_omitted) {
+    card.append(element("p", "result-note", prescription.lines_omitted + " more medicine lines were not checked; ask about them separately."));
+  }
+  card.append(element("p", "result-note",
+    "Labels are matched to the medicine, not the exact package your pharmacy dispensed. Only medicine lines are kept: "
+    + "the app has no fields for patient or prescriber details and asks the model to skip them."));
+  parent.append(card);
+}
+
+function isPdf(file) {
+  return file?.type === "application/pdf" || /\.pdf$/i.test(file?.name || "");
 }
 
 function productDetails(product, strength) {
@@ -265,6 +322,12 @@ function renderAnswer(run, answer) {
   const body = element("div", "chat-evidence-body");
   if (run.reading) renderReading(body, run.reading);
   const status = matched.length ? ["Recalled lot matched", "warning"] : ANSWER_STATES[answer.status];
+  if (answer.prescription) {
+    renderPrescription(body, answer.prescription);
+    // Show the per-medicine results right away on the turn that read the prescription.
+    evidence.open = Boolean(run.reading);
+    evidence.querySelector("summary").textContent = "View the prescription and FDA labels";
+  }
   if (answer.label) {
     const label = answer.label;
     const card = element("section", "result-card");
@@ -480,13 +543,18 @@ function appendReply(question) {
 }
 
 function showSentPhoto(reply, file) {
-  const preview = element("img", "chat-image");
-  preview.alt = "";
-  preview.loading = "lazy";
-  preview.src = URL.createObjectURL(file);
-  state.chatImages.add(preview.src);
   const attachment = element("div", "chat-sent-photo");
-  attachment.append(preview, element("span", "chat-file-name", file.name));
+  if (isPdf(file)) {
+    attachment.append(element("span", "chat-file-badge", "PDF"));
+  } else {
+    const preview = element("img", "chat-image");
+    preview.alt = "";
+    preview.loading = "lazy";
+    preview.src = URL.createObjectURL(file);
+    state.chatImages.add(preview.src);
+    attachment.append(preview);
+  }
+  attachment.append(element("span", "chat-file-name", file.name));
   reply.userContent.prepend(attachment);
   scrollChatToBottom();
 }
@@ -503,7 +571,7 @@ function updateControls() {
   ui.removeFile.disabled = busy;
   ui.replayControl.hidden = state.health?.mode !== "replay" || !state.file;
   ui.replayPicker.disabled = busy;
-  ui.question.placeholder = state.conversationId ? "Ask a follow-up…" : "Ask about a medicine, or add a package photo…";
+  ui.question.placeholder = state.conversationId ? "Ask a follow-up…" : "Ask about a medicine, or add a package photo or prescription…";
   ui.composer.setAttribute("aria-busy", String(busy));
   for (const button of ui.demos) button.disabled = busy || !state.health;
   for (const button of ui.prompts) button.disabled = busy;
@@ -511,16 +579,19 @@ function updateControls() {
 
 function attachFile(file, inheritedCase = "") {
   if (file && (!file.size || file.size > MAX_IMAGE_BYTES)) {
-    throw new Error("Choose a package image up to 8 MB.");
+    throw new Error("Choose a photo or PDF up to 8 MB.");
   }
-  if (file && !(file.type ? /^image\/(?:jpeg|png|webp)$/.test(file.type) : /\.(?:jpe?g|png|webp)$/i.test(file.name))) {
-    throw new Error("Choose a JPEG, PNG, or WebP package image.");
+  if (file && !(file.type
+    ? /^(?:image\/(?:jpeg|png|webp)|application\/pdf)$/.test(file.type)
+    : /\.(?:jpe?g|png|webp|pdf)$/i.test(file.name))) {
+    throw new Error("Choose a JPEG, PNG, or WebP photo, or a PDF.");
   }
   if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
   state.file = file;
-  state.previewUrl = file ? URL.createObjectURL(file) : null;
+  state.previewUrl = file && !isPdf(file) ? URL.createObjectURL(file) : null;
   ui.attachment.hidden = !file;
-  if (file) ui.attachmentImage.src = state.previewUrl;
+  ui.attachment.dataset.kind = isPdf(file) ? "pdf" : "image";
+  if (state.previewUrl) ui.attachmentImage.src = state.previewUrl;
   else ui.attachmentImage.removeAttribute("src");
   ui.attachmentName.textContent = file?.name || "";
   ui.fileInput.value = "";
@@ -621,7 +692,7 @@ async function sendMessage(demoCase = "") {
   if (state.activeRun || !state.health) return;
   const replay = state.health.mode === "replay";
   const selectedCase = demoCase || ui.replayPicker.value;
-  const question = demoCase ? DEFAULT_QUESTION : ui.question.value.trim();
+  const question = demoCase ? DEMO_QUESTIONS[demoCase] || DEFAULT_QUESTION : ui.question.value.trim();
   if (!question || (replay && (demoCase || state.file) && !selectedCase)) return;
   if (!replay && !state.health.vision_configured) return;
 
