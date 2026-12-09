@@ -1,9 +1,16 @@
 # MedCoAI
 
-The MCP server verifies U.S. over-the-counter product labels and searches FDA recall records. It exposes two tools over stdio.
+MedCoAI answers questions about medicines from a photo of a package or a prescription (photo or PDF). Gemini reads the image, a custom MCP server checks every fact against FDA records, and a live trace shows each model call, tool call, input, output, and timing.
+
+- **Try it live:** [medcoai-production.up.railway.app](https://medcoai-production.up.railway.app/)
+- **Architecture diagram:** [open in Excalidraw](https://excalidraw.com/#json=DOMXhbeXvaxRYX_OAXuIu,to1HyUpmfOrRdNBqx0cyTg)
+- **AI and iteration log:** [PROCESS.md](PROCESS.md)
+
+The MCP server exposes three tools over stdio:
 
 - `lookup_drug_label` resolves the package in the FDA NDC Directory, checks its OTC classification and visible identifiers, then fetches the label. Only `found: true` confirms a match.
 - `check_recalls` returns enforcement records with source links, the search date range, package evidence, and lot evidence. Pass the verified label identity and visible package details. A recall applies to the photographed package when both the package and affected lot match.
+- `lookup_prescription_labels` verifies up to 8 medicines from a prescription in one batch call, matching each by ingredient and strength (see [Prescriptions](#prescriptions-batches)).
 
 ## Run locally
 
@@ -49,7 +56,7 @@ Replay mode includes a synthetic sample prescription (`otc_app/web/demo/sample-p
 
 ## Architecture
 
-[docs/architecture.excalidraw](docs/architecture.excalidraw) maps how the browser, the FastAPI server, the photo verification pipeline, the Gemini conversation loop, the shared MCP session, the MCP server, and openFDA connect. Open it at [excalidraw.com](https://excalidraw.com) with File → Open.
+[docs/architecture.excalidraw](docs/architecture.excalidraw) maps how the browser, the FastAPI server, the photo verification pipeline, the Gemini conversation loop, the shared MCP session, the MCP server, and openFDA connect. [Open the shared diagram in Excalidraw](https://excalidraw.com/#json=DOMXhbeXvaxRYX_OAXuIu,to1HyUpmfOrRdNBqx0cyTg), or load the file at [excalidraw.com](https://excalidraw.com) with File → Open.
 
 ## Verify
 
