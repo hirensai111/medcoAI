@@ -87,7 +87,7 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("This is Allegra Allergy", turn_text(sent))
         self.assertIn("verified_label", turn_text(sent))
         declared = [item["name"] for item in sent["tools"][0]["functionDeclarations"]]
-        self.assertEqual(declared, ["lookup_drug_label", "check_recalls"])
+        self.assertEqual(declared, ["lookup_drug_label", "check_recalls", "lookup_prescription_labels"])
 
     async def test_model_calls_the_recall_tool_when_context_lacks_it(self):
         model = ScriptedModel("confirmed-recall-lot", [

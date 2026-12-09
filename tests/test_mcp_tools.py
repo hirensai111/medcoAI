@@ -18,7 +18,7 @@ class ReplayIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         async with Client(params, read_timeout_seconds=15) as client:
             tools = (await client.list_tools()).tools
-            self.assertEqual({tool.name for tool in tools}, {"lookup_drug_label", "check_recalls"})
+            self.assertEqual({tool.name for tool in tools}, {"lookup_drug_label", "check_recalls", "lookup_prescription_labels"})
 
             async def call(tool, arguments):
                 result = await client.call_tool(tool, arguments)

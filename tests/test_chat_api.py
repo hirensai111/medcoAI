@@ -141,7 +141,7 @@ class ChatApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([step["output"]["connection"] for step in connects], ["started", "reused", "reused"])
         self.assertEqual([step["output"]["server_starts"] for step in connects], [1, 1, 1])
         self.assertEqual([step["output"]["questions_on_connection"] for step in connects], [1, 2, 3])
-        self.assertEqual(connects[1]["output"]["tools"], ["lookup_drug_label", "check_recalls"])
+        self.assertEqual(connects[1]["output"]["tools"], ["lookup_drug_label", "check_recalls", "lookup_prescription_labels"])
 
         await self.app.state.mcp.reset()
         _, after_reset = await self.send("What is in this medicine?", case="allegra-package")

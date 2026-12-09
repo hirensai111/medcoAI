@@ -69,7 +69,7 @@ class AnalysisApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([step["id"] for step in finished], list(range(1, len(finished) + 1)))
         self.assertTrue(all(isinstance(step["elapsed_ms"], int) for step in finished))
         connect = next(step for step in finished if step.get("step") == "connect")
-        self.assertEqual(connect["output"]["tools"], ["lookup_drug_label", "check_recalls"])
+        self.assertEqual(connect["output"]["tools"], ["lookup_drug_label", "check_recalls", "lookup_prescription_labels"])
         read = finished[0]
         self.assertEqual(read["provider"], "replay (recorded transcription)")
         self.assertEqual(read["inputs"]["image"], {"mime_type": "image/png", "bytes": len(PNG)})
